@@ -17,10 +17,10 @@ python3 -m http.server 8000
 
 - **Accounts**: sign up / sign in (username or email + password, with show-password) or Continue with Google. Each account keeps its own coins, gear, colors, settings, scores and ghosts.
 - **Shop** with real-brand skis, snowboards, jackets, pants, helmets and goggles. Every item boosts stats (speed, pop, spin, flip, stability, grind): the more it costs, the more it helps. Earn coins by finishing runs.
-- **6 long parks** (1.2–3.8 km) that curve down the mountain on stepped terrain: Birch Yard (3.6 km, 18 kickers), Ironpeak Line, Frostfall Ridge, Copper Canyon (3.8 km), Aurora Basin (3 km, night) and Titan Big Air
-- **Big, Cork7-style jumps**: S to XXL kickers built on steep stepped landings, 3–11 m above the lip and 2–5 s of hang time at 62–98 km/h. Charge your pop for faster spins; hold Z to chill.
+- **9 long courses** (1.2–4.5 km) that wind down the mountain on stepped terrain, with jumps and rails turned to follow each bend: Birch Yard, Ironpeak Line, Frostfall Ridge, Copper Canyon, Aurora Basin (night), Titan Big Air, **Lindenhof Village** (a street run between chalets), **Pinewood Rails** (30 rails and boxes through the trees) and **Glacier Pass** (4.5 km, four XXLs)
+- **Big, Cork7-style jumps**: S to XXL kickers (takeoffs up to 9 m tall) on long, steep stepped landings, 4–12 m above the lip and 2–5 s of hang time at 62–98 km/h. Charge your pop for faster spins; hold Z to chill.
 - **Cork7-style scoring**: 360 = 2,000, 720 = 8,000, 1080 = 18,000, +15% per inversion, air time and height points, grab and switch multipliers, repeats pay less, rails pay 1,000 a second
-- **New rider models** with shaped skis and boards that show each item's graphic, arms that reach for real grabs, tucks, spin wind-up and trick trails
+- **Rider models** in two-tone shells with cargo pants, helmet stripe and coloured goggle strap, with shaped skis and boards that show each item's graphic, arms that reach for real grabs, tucks, spin wind-up and trick trails
 - **Settings**: account, camera distance, km/h or mph, flip keys, ghost, control hints, graphics quality, shadows, trails, camera shake, sound and volume
 
 - **Skis or snowboard**, with their own grab names and rail tricks

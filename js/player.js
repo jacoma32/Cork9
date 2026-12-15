@@ -372,7 +372,7 @@ export class Player {
     if (this.railCooldown <= 0) {
       for (const r of w.rails) {
         if (p.z < r.z0 || p.z > r.z1 - 0.4) continue;
-        if (Math.abs(p.x - r.x) > r.hw + 0.3) continue;
+        if (Math.abs(p.x - w.railX(r, p.z)) > r.hw + 0.3) continue;
         const ry = r.y0 + ((r.y1 - r.y0) * (p.z - r.z0)) / (r.z1 - r.z0);
         const dy = p.y - ry;
         if (dy < -0.45 || dy > 0.2 || v.y > 3 || v.z < 1) continue;
@@ -513,20 +513,22 @@ export class Player {
     this.mode = 'rail';
     this.rail = r;
     this.railDist = 0;
-    this.railDir.set(0, r.y1 - r.y0, r.z1 - r.z0).normalize();
+    this.railDir.set(r.x1 - r.x0, r.y1 - r.y0, r.z1 - r.z0).normalize();
+    this.railHead = Math.atan2(r.x1 - r.x0, r.z1 - r.z0);
     this.railSpeed = Math.max(2.5, this.vel.dot(this.railDir));
-    const d = wrapPi(this.yaw);
+    const d = wrapPi(this.yaw - this.railHead);
     this.railSideways = Math.abs(d) > Math.PI / 4 && Math.abs(d) < (3 * Math.PI) / 4;
-    const snap = Math.round(this.yaw / (Math.PI / 2)) * (Math.PI / 2);
-    this.railLip = this.railSideways && Math.sin(snap) < 0;
+    const rel = Math.round(d / (Math.PI / 2)) * (Math.PI / 2);
+    const snap = this.railHead + rel;
+    this.railLip = this.railSideways && Math.sin(rel) < 0;
     // how much you spun to get on
     const on = Math.round(Math.abs(this.spinAccum) / (Math.PI / 2)) * 90;
     this.railOn = on >= 270 ? `${on} On ` : '';
     this.yaw = snap; this.railYaw = snap;
-    this.railSwitch = !this.railSideways && Math.cos(snap) < 0;
+    this.railSwitch = !this.railSideways && Math.cos(rel) < 0;
     this.railSwitchStart = this.railSwitch;
     this.grab = 0; this.flip = 0; this.roll = 0; this.charge = 0;
-    this.bal = clamp((this.pos.x - r.x) / (r.hw + 0.3), -1, 1) * 0.35;
+    this.bal = clamp((this.pos.x - this.world.railX(r, this.pos.z)) / (r.hw + 0.3), -1, 1) * 0.35;
     this.balVel = 0;
     this.pressTime = 0; this.pressNose = 0; this.swaps = 0; this.railTime = 0;
     this.pos.y = ry;
@@ -541,7 +543,8 @@ export class Player {
     const ds = this.railSpeed * dt;
     p.z += dir.z * ds;
     p.y += dir.y * ds;
-    p.x += (r.x - p.x) * Math.min(1, 15 * dt);
+    p.x += dir.x * ds;
+    p.x += (this.world.railX(r, p.z) - p.x) * Math.min(1, 15 * dt);
     this.vel.copy(dir).multiplyScalar(this.railSpeed);
     this.railDist += ds;
     this.railTime += dt;
@@ -556,8 +559,9 @@ export class Player {
     if (roll) { this.pressTime += dt; this.pressNose += roll < 0 ? dt : -dt; }
     if (inp.swapPressed) { this.railSwitch = !this.railSwitch; this.railYaw += Math.PI; this.swaps++; this.ev.onRail && this.ev.onRail(true); }
     this.lean = this.bal * 0.45;
-    _q.setFromAxisAngle(AX_X, Math.atan2(-dir.y, dir.z) + (roll ? (roll < 0 ? 0.25 : -0.25) : 0));
-    _e.set(0, this.railYaw, this.lean, 'YXZ');
+    _e.set(Math.atan2(-dir.y, Math.hypot(dir.x, dir.z)) + (roll ? (roll < 0 ? 0.25 : -0.25) : 0), this.railHead, 0, 'YXZ');
+    _q.setFromEuler(_e);
+    _e.set(0, this.railYaw - this.railHead, this.lean, 'YXZ');
     _q2.setFromEuler(_e);
     this.quat.copy(_q).multiply(_q2);
     if (inp.jumpPressed) { this._leaveRail(true, inp.steer || 0); return; }

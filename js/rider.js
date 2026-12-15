@@ -143,9 +143,12 @@ export class RiderModel {
     this.body.position.y = -0.95;
     this.root.add(this.body);
     const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, ...o });
+    // technical fabric: soft sheen that catches the sun along folds
+    const fab = (c, o = {}) => (ghost ? std(c, o) : new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.7, sheen: 0.35, sheenRoughness: 0.6, sheenColor: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.25), ...o }));
     this.mats = {
-      jacket: std(look.jacket, { roughness: 0.62 }), trim: std(look.trim || '#1f2937', { roughness: 0.55 }),
-      pants: std(look.pants, { roughness: 0.85 }), helmet: std(look.helmet, { roughness: 0.28, metalness: 0.05 }),
+      jacket: fab(look.jacket, { roughness: 0.6 }), trim: fab(look.trim || '#1f2937', { roughness: 0.55 }),
+      pants: fab(look.pants, { roughness: 0.82 }), patch: fab(new THREE.Color(look.pants).multiplyScalar(0.72), { roughness: 0.9 }),
+      hair: std('#3a2a1e', { roughness: 0.9 }), strap: std(look.jacket, { roughness: 0.5 }), seam: std('#0d0f12', { roughness: 0.6 }), helmet: std(look.helmet, { roughness: 0.28, metalness: 0.05 }),
       lens: std(look.lens, { roughness: 0.06, metalness: 0.9, emissive: look.lens, emissiveIntensity: 0.18 }),
       gloves: std(look.gloves || '#14171c'), skin: std(look.skin || '#e2ae8c', { roughness: 0.65 }),
       boot: std('#22262d', { roughness: 0.45 }), pole: std('#c6ccd4', { metalness: 0.75, roughness: 0.28 }),
@@ -196,7 +199,10 @@ export class RiderModel {
       const tm = this._mesh(lathe([[0.001, 0.02], [0.1, 0.0], [0.112, -0.12], [0.1, -0.33], [0.088, -0.45], [0.001, -0.47]], 0.95, 14), M.pants); thigh.add(tm);
       const knee = new THREE.Group(); knee.position.y = -0.45; thigh.add(knee);
       const kp = this._mesh(new THREE.SphereGeometry(0.09, 12, 10), M.pants); knee.add(kp);
+      const cargo = this._mesh(new RoundedBoxGeometry(0.03, 0.13, 0.11, 2, 0.012), M.patch); cargo.position.set(s * 0.105, -0.24, 0.0); thigh.add(cargo);
+      const flap = this._mesh(new THREE.BoxGeometry(0.034, 0.02, 0.115), M.seam); flap.position.set(s * 0.106, -0.17, 0); thigh.add(flap);
       const sm = this._mesh(lathe([[0.001, 0.02], [0.086, 0.0], [0.083, -0.15], [0.096, -0.3], [0.112, -0.38], [0.11, -0.4], [0.001, -0.4]], 0.95, 14), M.pants); knee.add(sm);
+      const hemL = this._mesh(new THREE.TorusGeometry(0.11, 0.01, 5, 16), M.patch); hemL.rotation.x = Math.PI / 2; hemL.scale.y = 0.95; hemL.position.y = -0.385; knee.add(hemL);
       const ankle = new THREE.Group(); ankle.position.y = -0.43; knee.add(ankle);
       // ski boot: tall shell with a cuff and buckles
       const shell = this._mesh(new RoundedBoxGeometry(0.13, 0.13, 0.31, 3, 0.04), M.boot); shell.position.set(0, 0.04, 0.035); ankle.add(shell);
@@ -216,29 +222,38 @@ export class RiderModel {
       const yoke = this._mesh(new RoundedBoxGeometry(0.13, 0.05, 0.2, 2, 0.02), M.trim); yoke.position.set(s * 0.12, 0.5, 0); yoke.rotation.z = s * -0.35; this.torso.add(yoke);
       const pocket = this._mesh(new RoundedBoxGeometry(0.09, 0.07, 0.02, 2, 0.008), M.trim); pocket.position.set(s * 0.1, 0.06, 0.145); this.torso.add(pocket);
     }
-    const pack = this._mesh(new RoundedBoxGeometry(0.26, 0.36, 0.11, 3, 0.045), M.frame); pack.position.set(0, 0.28, -0.17); this.torso.add(pack);
-    for (const s of [1, -1]) { const strap = this._mesh(new THREE.BoxGeometry(0.035, 0.42, 0.02), M.frame); strap.position.set(s * 0.09, 0.3, 0.148); strap.rotation.z = s * 0.06; this.torso.add(strap); }
+    // colour-blocked chest band and a contrasting lower panel, like a real freeride shell
+    const band = this._mesh(lathe([[0.001, 0.28], [0.21, 0.28], [0.218, 0.36], [0.208, 0.44], [0.001, 0.44]], 0.755, 24), M.trim); this.torso.add(band);
+    const pipe = this._mesh(new THREE.TorusGeometry(0.212, 0.006, 4, 28), M.jacket); pipe.rotation.x = Math.PI / 2; pipe.scale.y = 0.76; pipe.position.y = 0.28; this.torso.add(pipe);
+    for (const s of [1, -1]) {
+      const cz = this._mesh(new THREE.BoxGeometry(0.008, 0.12, 0.006), M.seam); cz.position.set(s * 0.085, 0.36, 0.163); cz.rotation.z = s * 0.25; this.torso.add(cz);
+      const vent = this._mesh(new THREE.BoxGeometry(0.006, 0.16, 0.05), M.seam); vent.position.set(s * 0.2, 0.2, -0.02); this.torso.add(vent);
+    }
+    const logo = this._mesh(new THREE.BoxGeometry(0.05, 0.022, 0.006), M.helmet); logo.position.set(-0.09, 0.47, 0.142); logo.rotation.z = 0.1; this.torso.add(logo);
     const hood = this._mesh(new THREE.SphereGeometry(0.12, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.jacket); hood.position.set(0, 0.53, -0.11); hood.rotation.x = -0.9; hood.scale.set(1.15, 0.7, 1); this.torso.add(hood);
     const gaiter = this._mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.13, 14), M.trim); gaiter.position.y = 0.62; this.torso.add(gaiter);
     this.head = new THREE.Group(); this.head.position.y = 0.76; this.torso.add(this.head);
     const face = this._mesh(new THREE.SphereGeometry(0.1, 18, 14), M.skin); face.scale.set(0.95, 1.08, 1); this.head.add(face);
     const nose = this._mesh(new THREE.SphereGeometry(0.022, 8, 6), M.skin); nose.position.set(0, -0.035, 0.1); this.head.add(nose);
-    const mask = this._mesh(new THREE.SphereGeometry(0.104, 16, 8, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38), M.trim); mask.position.y = -0.005; this.head.add(mask);
+    const chin = this._mesh(new THREE.SphereGeometry(0.104, 16, 8, 0, Math.PI * 2, Math.PI * 0.8, Math.PI * 0.2), M.trim); chin.position.y = -0.01; this.head.add(chin);
     const helm = this._mesh(new THREE.SphereGeometry(0.138, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), M.helmet); helm.position.y = 0.015; helm.scale.set(1, 1, 1.08); this.head.add(helm);
     const brim = this._mesh(new THREE.BoxGeometry(0.17, 0.014, 0.05), M.helmet); brim.position.set(0, 0.05, 0.13); this.head.add(brim);
     for (const s of [1, -1]) { const ear = this._mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.03, 14), M.helmet); ear.rotation.z = Math.PI / 2; ear.position.set(s * 0.122, -0.03, -0.005); this.head.add(ear); }
-    const strap = this._mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.04, 22, 1, true), M.frame); this.head.add(strap);
+    const strap = this._mesh(new THREE.CylinderGeometry(0.146, 0.146, 0.042, 22, 1, true), M.strap); this.head.add(strap);
+    const stripe = this._mesh(new THREE.TorusGeometry(0.139, 0.012, 6, 24, Math.PI * 0.95), M.trim); stripe.rotation.y = Math.PI / 2; stripe.rotation.z = Math.PI * 0.025; stripe.position.y = 0.015; stripe.scale.z = 1.08; this.head.add(stripe);
+    for (const vx of [-0.05, 0.05]) { const v = this._mesh(new THREE.BoxGeometry(0.018, 0.012, 0.07), M.seam); v.position.set(vx, 0.148, 0.02); this.head.add(v); }
+    const hair = this._mesh(new THREE.SphereGeometry(0.085, 12, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.4), M.hair); hair.position.set(0, -0.02, -0.06); hair.scale.set(1.05, 1, 0.9); this.head.add(hair);
     const frame = this._mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.085, 22, 1, true, -1.0, 2.0), M.frame); this.head.add(frame);
     const lens = this._mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.068, 22, 1, true, -0.92, 1.84), M.lens); this.head.add(lens);
     this.arms = [];
     for (const s of [1, -1]) {
-      const sh = new THREE.Group(); sh.position.set(s * 0.235, 0.47, 0); this.torso.add(sh);
-      const sp = this._mesh(new THREE.SphereGeometry(0.08, 12, 10), M.jacket); sp.position.y = -0.02; sh.add(sp);
+      const sh = new THREE.Group(); sh.position.set(s * 0.225, 0.47, 0); this.torso.add(sh);
+      const sp = this._mesh(new THREE.SphereGeometry(0.078, 14, 10), M.jacket); sp.position.y = -0.025; sp.scale.set(0.9, 1, 0.9); sh.add(sp);
       const ua = this._mesh(lathe([[0.001, 0.0], [0.08, -0.02], [0.084, -0.14], [0.072, -0.3], [0.001, -0.32]], 1, 12), M.jacket); sh.add(ua);
       const el = new THREE.Group(); el.position.y = -0.31; sh.add(el);
       const ep = this._mesh(new THREE.SphereGeometry(0.066, 10, 8), M.jacket); el.add(ep);
       const fa = this._mesh(lathe([[0.001, 0.0], [0.07, -0.02], [0.072, -0.14], [0.078, -0.25], [0.001, -0.26]], 1, 12), M.jacket); el.add(fa);
-      const cuff = this._mesh(new THREE.TorusGeometry(0.068, 0.014, 6, 14), M.trim); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.25; el.add(cuff);
+      const cuff = this._mesh(new THREE.TorusGeometry(0.07, 0.016, 6, 14), M.trim); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.25; el.add(cuff);
       const hand = new THREE.Group(); hand.position.y = -0.31; el.add(hand);
       const gl = this._mesh(new RoundedBoxGeometry(0.1, 0.13, 0.11, 3, 0.035), M.gloves); hand.add(gl);
       const gc = this._mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.07, 12), M.gloves); gc.position.y = 0.07; hand.add(gc);
@@ -285,6 +300,9 @@ export class RiderModel {
       if (!look[k]) continue;
       this.mats[k].color.set(look[k]);
       if (k === 'lens') this.mats.lens.emissive.set(look[k]);
+      if (k === 'pants') this.mats.patch.color.set(look[k]).multiplyScalar(0.72);
+      if (k === 'jacket') this.mats.strap.color.set(look[k]);
+      if (this.mats[k].sheenColor) this.mats[k].sheenColor.set(look[k]).lerp(new THREE.Color('#ffffff'), 0.25);
       if (this.ghost) this.mats[k].color.lerp(new THREE.Color('#bfe9ff'), 0.55);
     }
   }

@@ -73,18 +73,18 @@
 
     <!-- title -->
     <section id="title" class="screen">
-      <div class="title-wrap">
-        <div class="logo big">CORK<b>9</b></div>
-        <p class="tagline">Freeski &amp; snowboard park sessions. Spin it, flip it, stomp it.</p>
-        <nav class="menu">
-          <button class="btn primary" data-go="parks"><span>Ride</span><small>Pick a park</small></button>
-          <button class="btn" data-go="shop"><span>Shop</span><small>Skis, boards &amp; gear</small></button>
-          <button class="btn" data-go="locker"><span>Locker</span><small>Rider &amp; equipped gear</small></button>
-          <button class="btn" data-go="settings"><span>Settings</span><small>Account, sound, graphics</small></button>
-          <button class="btn" data-go="controls"><span>Controls</span><small>Keys, pad, touch</small></button>
+      <div class="home">
+        <div class="logo home-logo">CORK<b>9</b></div>
+        <p class="tagline">Freeski &amp; snowboard park sessions</p>
+        <button class="btn primary ride-btn" data-go="parks"><span>Ride</span><small>9 courses · skis or snowboard</small></button>
+        <nav class="home-grid">
+          <button class="tile" data-go="shop"><i>🛒</i><span>Shop</span></button>
+          <button class="tile" data-go="locker"><i>🎿</i><span>Locker</span></button>
+          <button class="tile" data-go="settings"><i>⚙️</i><span>Settings</span></button>
+          <button class="tile" data-go="controls"><i>🎮</i><span>Controls</span></button>
         </nav>
+        <div class="home-stats" id="riderCard"></div>
       </div>
-      <div class="rider-card" id="riderCard"></div>
     </section>
 
     <!-- park select -->

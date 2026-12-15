@@ -366,11 +366,13 @@ $('#tbSignOut').addEventListener('click', () => signOut());
 
 function renderRiderCard() {
   if (!account) return;
-  const lines = PARKS.map((p) => {
-    const b = store.best(p.id, sport);
-    return `<div><span>${esc(p.name)}</span><b>${b ? fmt(b) : '—'}</b></div>`;
-  }).join('');
-  $('#riderCard').innerHTML = `<small>${sport === 'ski' ? 'Skis' : 'Snowboard'} · best scores</small><div class="bests">${lines}</div>`;
+  const st = store.data.stats || {};
+  let best = 0, bestPark = null;
+  for (const p of PARKS) { const b = Math.max(store.best(p.id, 'ski'), store.best(p.id, 'board')); if (b > best) { best = b; bestPark = p; } }
+  $('#riderCard').innerHTML = `
+    <div><small>Runs</small><b>${fmt(st.runs || 0)}</b></div>
+    <div><small>Best score</small><b>${best ? fmt(best) : '—'}</b>${bestPark ? `<em>${esc(bestPark.name)}</em>` : ''}</div>
+    <div><small>Air time</small><b>${Math.round(st.airtime || 0)}s</b></div>`;
 }
 
 function renderParks() {

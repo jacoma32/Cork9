@@ -8,20 +8,20 @@
 
 // Lt = takeoff length, Ht = lip height, G = deck (gap) length, Ll = landing length, w = takeoff width,
 // D = how far the hill steps down under the landing (jumps are built on stepped terrain, like real slopestyle courses).
-// Sizes are tuned so that 62–98 km/h lands on the steep part of the landing.
+// Sizes are tuned so that 62–98 km/h lands on the steep part of the landing: 4–12 m above the lip.
 export const KICKERS = {
-  S:   { Lt: 6,    Ht: 2.4, G: 20, Ll: 50,  D: 11, w: 8 },
-  M:   { Lt: 7.5,  Ht: 3.4, G: 20, Ll: 55,  D: 11, w: 9 },
-  L:   { Lt: 9,    Ht: 4.8, G: 23, Ll: 65,  D: 16, w: 10 },
-  XL:  { Lt: 10.5, Ht: 6.0, G: 23, Ll: 80,  D: 22, w: 11 },
-  XXL: { Lt: 12.5, Ht: 7.4, G: 29, Ll: 105, D: 41, w: 13 },
+  S:   { Lt: 7,  Ht: 3.3, G: 20, Ll: 50, D: 11, w: 10 },
+  M:   { Lt: 8,  Ht: 4.6, G: 23, Ll: 50, D: 11, w: 11 },
+  L:   { Lt: 9.5, Ht: 6.0, G: 20, Ll: 70, D: 21, w: 12 },
+  XL:  { Lt: 11, Ht: 7.4, G: 20, Ll: 95, D: 36, w: 14 },
+  XXL: { Lt: 14, Ht: 9.0, G: 29, Ll: 95, D: 36, w: 16 },
 };
 
 export const PARKS = [
   {
     id: 'birch', name: 'Birch Yard', tag: 'Open Session',
     desc: 'A long open session: 18 kickers from S to XL with rail zones in between. Find your line.',
-    difficulty: 1, grade: 0.19, length: 3600, halfW: 46, seed: 11, curve: 45,
+    difficulty: 1, grade: 0.19, length: 3600, halfW: 46, seed: 11, curve: 100,
     accent: '#ff5a36', rock: '#5d6470', clouds: 0.35, treeDensity: 1,
     light: { sunDir: [0.5, 0.62, 0.6], sunColor: '#fff1d6', sunInt: 2.8, hemiSky: '#d8e9ff', hemiGround: '#90a6c2', hemiInt: 1.0, skyTop: '#2563d6', skyHorizon: '#cfe5ff', fog: 0.0005, snow: 0.1, exposure: 1.0 },
     features: [
@@ -55,7 +55,7 @@ export const PARKS = [
   {
     id: 'ironpeak', name: 'Ironpeak Line', tag: 'Pro Grounds',
     desc: 'Big lines and precise landings: XLs and two XXLs in golden light. Bring speed.',
-    difficulty: 3, grade: 0.21, length: 1800, halfW: 46, seed: 23, curve: 25,
+    difficulty: 3, grade: 0.21, length: 1800, halfW: 46, seed: 23, curve: 70,
     accent: '#ffb020', rock: '#6a5d58', clouds: 0.2, treeDensity: 0.9,
     light: { sunDir: [-0.62, 0.3, 0.72], sunColor: '#ffc68a', sunInt: 3.0, hemiSky: '#ffe0c0', hemiGround: '#8a88aa', hemiInt: 0.95, skyTop: '#2f4f9c', skyHorizon: '#ffd3a3', fog: 0.0004, snow: 0, exposure: 1.05 },
     features: [
@@ -75,7 +75,7 @@ export const PARKS = [
   {
     id: 'frostfall', name: 'Frostfall Ridge', tag: 'Backcountry',
     desc: 'Natural drops, tree glades and powder faces on a long, wild descent.',
-    difficulty: 2, grade: 0.22, length: 2500, halfW: 56, seed: 37, curve: 60,
+    difficulty: 2, grade: 0.22, length: 2500, halfW: 56, seed: 37, curve: 120,
     accent: '#38bdf8', rock: '#545c68', clouds: 0.9, treeDensity: 1.3,
     light: { sunDir: [0.25, 0.8, 0.35], sunColor: '#eaf1ff', sunInt: 1.3, hemiSky: '#e6edf7', hemiGround: '#a5b3c6', hemiInt: 1.55, skyTop: '#8a9fba', skyHorizon: '#dbe3ec', fog: 0.0017, snow: 1, exposure: 1.0 },
     features: [
@@ -100,7 +100,7 @@ export const PARKS = [
   {
     id: 'copper', name: 'Copper Canyon', tag: 'Sunset Slopestyle',
     desc: 'A 3.8 km slopestyle line between red rock walls: 18 kickers, 9 rail zones and an XXL finale.',
-    difficulty: 2, grade: 0.19, length: 3800, halfW: 44, seed: 53, curve: 55,
+    difficulty: 2, grade: 0.19, length: 3800, halfW: 44, seed: 53, curve: 110,
     accent: '#ff7a2f', rock: '#9a4f33', clouds: 0.45, treeDensity: 0.55,
     light: { sunDir: [-0.78, 0.2, 0.58], sunColor: '#ff9554', sunInt: 2.7, hemiSky: '#ffcf9e', hemiGround: '#8a5f55', hemiInt: 0.95, skyTop: '#3a3d8c', skyHorizon: '#ffaa6a', fog: 0.0006, snow: 0, exposure: 1.05 },
     features: [
@@ -138,7 +138,7 @@ export const PARKS = [
   {
     id: 'aurora', name: 'Aurora Basin', tag: 'Night Session',
     desc: 'Three kilometres under the northern lights: a rail garden up top, then XLs and three XXLs.',
-    difficulty: 2, grade: 0.2, length: 3000, halfW: 46, seed: 71, curve: 45,
+    difficulty: 2, grade: 0.2, length: 3000, halfW: 46, seed: 71, curve: 100,
     accent: '#a855f7', rock: '#3f4660', clouds: 0, treeDensity: 1.1, aurora: true, stars: true, lamps: true,
     light: { sunDir: [0.35, 0.35, -0.85], sunColor: '#b8c8ff', sunInt: 1.5, hemiSky: '#7d90c8', hemiGround: '#2c3458', hemiInt: 1.15, skyTop: '#040a22', skyHorizon: '#2a3d72', fog: 0.0009, snow: 0.25, exposure: 1.25 },
     features: [
@@ -169,7 +169,7 @@ export const PARKS = [
   {
     id: 'titan', name: 'Titan Big Air', tag: 'Big Air',
     desc: 'Drop fast, go big: a warm-up L and three XXL big-air hits with up to 5 s of hang time.',
-    difficulty: 3, grade: 0.24, length: 1200, halfW: 42, seed: 89, curve: 0,
+    difficulty: 3, grade: 0.24, length: 1200, halfW: 42, seed: 89, curve: 40,
     accent: '#22d3ee', rock: '#59606b', clouds: 0.6, treeDensity: 0.8,
     light: { sunDir: [0.3, 0.85, 0.4], sunColor: '#ffffff', sunInt: 2.9, hemiSky: '#d6e8ff', hemiGround: '#8aa0bf', hemiInt: 1.0, skyTop: '#1a56cc', skyHorizon: '#c4e1ff', fog: 0.0005, snow: 0, exposure: 1.0 },
     features: [
@@ -181,7 +181,143 @@ export const PARKS = [
     ],
     glades: [],
   },
+  {
+    id: 'village', name: 'Lindenhof Village', tag: 'Street Session',
+    desc: 'Ride down an alpine village street: kickers, rails and roof-height drops between the chalets.',
+    difficulty: 2, grade: 0.17, length: 2600, halfW: 32, seed: 101, curve: 80, village: true, lamps: true,
+    accent: '#e11d48', rock: '#6b6460', clouds: 0.4, treeDensity: 0.6,
+    light: { sunDir: [-0.55, 0.38, 0.74], sunColor: '#ffd2a1', sunInt: 2.7, hemiSky: '#ffe6cc', hemiGround: '#8d8fa8', hemiInt: 1.0, skyTop: '#3462b8', skyHorizon: '#ffd9b5', fog: 0.0006, snow: 0.15, exposure: 1.05 },
+    features: [
+      ['k', 'S', 90, 0],
+      ['rail', 200, -7, 18], ['box', 200, 7, 18],
+      ['k', 'M', 290, 0],
+      ['d', 410, 0, 4],
+      ['k', 'M', 520, 0],
+      ['rail', 640, 0, 26],
+      ['k', 'L', 720, 0],
+      ['box', 860, -7, 22], ['rail', 860, 7, 22],
+      ['k', 'L', 950, 0],
+      ['k', 'M', 1110, 0],
+      ['rail', 1230, 0, 30],
+      ['k', 'L', 1310, 0],
+      ['d', 1460, 0, 5],
+      ['k', 'XL', 1580, 0],
+      ['box', 1740, -7, 24], ['rail', 1740, 7, 24],
+      ['k', 'L', 1830, 0],
+      ['k', 'XL', 1990, 0],
+      ['rail', 2150, -7, 26], ['rail', 2150, 7, 26],
+      ['k', 'L', 2240, 0],
+    ],
+    glades: [],
+  },
+  {
+    id: 'pinewood', name: 'Pinewood Rails', tag: 'Woodland Rail Park',
+    desc: '3 km of long steel through the pines: 30 rails and boxes, natural shelves and a few kickers.',
+    difficulty: 2, grade: 0.18, length: 3000, halfW: 38, seed: 113, curve: 90,
+    accent: '#16a34a', rock: '#5a5e55', clouds: 0.55, treeDensity: 1.8,
+    light: { sunDir: [0.4, 0.55, 0.72], sunColor: '#fff4dc', sunInt: 2.4, hemiSky: '#d9ead9', hemiGround: '#7f927f', hemiInt: 1.1, skyTop: '#3a6ec2', skyHorizon: '#d8e8f0', fog: 0.0009, snow: 0.35, exposure: 1.0 },
+    features: [
+      ['rail', 80, 0, 30],
+      ['box', 160, -8, 24], ['rail', 160, 8, 30],
+      ['d', 260, 0, 4],
+      ['rail', 340, -8, 36], ['box', 340, 8, 30],
+      ['k', 'S', 440, 0],
+      ['rail', 560, 0, 42],
+      ['box', 650, -10, 26], ['box', 650, 10, 26],
+      ['k', 'M', 740, 0],
+      ['rail', 860, -8, 40], ['rail', 860, 8, 40],
+      ['d', 960, 0, 5],
+      ['box', 1040, 0, 44],
+      ['k', 'L', 1130, 0],
+      ['rail', 1270, -9, 34], ['box', 1270, 9, 30],
+      ['rail', 1370, 0, 46],
+      ['k', 'M', 1470, 0],
+      ['d', 1590, -10, 5], ['rail', 1590, 10, 36],
+      ['box', 1690, 0, 40],
+      ['k', 'L', 1780, 0],
+      ['rail', 1920, -8, 42], ['rail', 1920, 8, 42],
+      ['k', 'XL', 2010, 0],
+      ['box', 2180, -9, 32], ['rail', 2180, 9, 38],
+      ['rail', 2280, 0, 50],
+      ['k', 'L', 2380, 0],
+      ['rail', 2520, -8, 36], ['box', 2520, 8, 36],
+      ['d', 2630, 0, 6],
+    ],
+    glades: [[60, 900, 120], [900, 1800, 120], [1800, 2800, 130]],
+  },
+  {
+    id: 'glacier', name: 'Glacier Pass', tag: 'Big Mountain',
+    desc: 'The longest run: 4.5 km over blue ice and granite with XLs, four XXLs and huge drops.',
+    difficulty: 3, grade: 0.2, length: 4500, halfW: 52, seed: 127, curve: 120,
+    accent: '#0ea5e9', rock: '#7d9bb8', clouds: 0.3, treeDensity: 0.5,
+    light: { sunDir: [0.2, 0.7, 0.68], sunColor: '#f4f8ff', sunInt: 3.0, hemiSky: '#dbeaff', hemiGround: '#90a8c8', hemiInt: 1.05, skyTop: '#1d4fbf', skyHorizon: '#cde6ff', fog: 0.0004, snow: 0, exposure: 1.0 },
+    features: [
+      ['d', 100, 0, 5],
+      ['k', 'M', 220, 0],
+      ['k', 'L', 380, 0],
+      ['d', 540, -14, 6], ['rail', 540, 14, 30],
+      ['k', 'XL', 650, 0],
+      ['k', 'L', 850, -14], ['k', 'L', 850, 14],
+      ['d', 1020, 0, 8],
+      ['k', 'XL', 1140, 0],
+      ['rail', 1320, -9, 34], ['box', 1320, 9, 34],
+      ['k', 'XXL', 1420, 0],
+      ['k', 'L', 1630, 0],
+      ['d', 1790, 0, 9],
+      ['k', 'XL', 1900, 0],
+      ['k', 'XL', 2100, 0],
+      ['rail', 2290, 0, 40],
+      ['k', 'XXL', 2380, 0],
+      ['d', 2590, -14, 7], ['k', 'M', 2590, 14],
+      ['k', 'XL', 2710, 0],
+      ['k', 'L', 2910, -14], ['k', 'XL', 2910, 14],
+      ['d', 3110, 0, 8],
+      ['k', 'XXL', 3220, 0],
+      ['rail', 3430, -9, 36], ['rail', 3430, 9, 36],
+      ['k', 'XL', 3530, 0],
+      ['k', 'XXL', 3730, 0],
+      ['d', 3950, 0, 7],
+      ['k', 'L', 4060, 0],
+    ],
+    glades: [],
+  },
 ];
+
+// Bigger kickers need room: keep each course's order but push features down the
+// hill so every jump gets a clean run-in, and side-by-side jumps never touch.
+function footprint(f) {
+  if (f[0] === 'k') { const k = KICKERS[f[1]]; return { len: k.Lt + k.G + k.Ll, hw: (k.w / 2) * 1.75 + k.Ht * 0.6, gap: 0, runIn: { S: 45, M: 55, L: 70, XL: 85, XXL: 100 }[f[1]] }; }
+  if (f[0] === 'd') { const D = f[3] || 4; return { len: Math.max(14, D * 4) + 8 + 45, hw: 9 + D, gap: 0, runIn: 35 }; }
+  return { len: 4.4 + (f[3] || 14), hw: 2, gap: 0, runIn: 25 };
+}
+const zOf = (f) => (f[0] === 'k' ? f[2] : f[1]);
+const setZ = (f, z) => { if (f[0] === 'k') f[2] = z; else f[1] = z; };
+const offIdx = (f) => (f[0] === 'k' ? 3 : 2);
+for (const p of PARKS) {
+  const groups = new Map();
+  for (const f of p.features) { const z = zOf(f); if (!groups.has(z)) groups.set(z, []); groups.get(z).push(f); }
+  const keys = [...groups.keys()].sort((a, b) => a - b);
+  let cursor = 40, kept = [];
+  for (const z0 of keys) {
+    const g = groups.get(z0);
+    // side-by-side: spread so the footprints clear each other
+    if (g.length === 2) {
+      const [a, b] = g, fa = footprint(a), fb = footprint(b);
+      const need = (fa.hw + fb.hw) / 2 + 1.5;
+      const sa = Math.sign(a[offIdx(a)] || -1), sb = Math.sign(b[offIdx(b)] || 1);
+      a[offIdx(a)] = sa * Math.max(Math.abs(a[offIdx(a)] || 0), need);
+      b[offIdx(b)] = sb * Math.max(Math.abs(b[offIdx(b)] || 0), need);
+    }
+    const fp = g.map(footprint);
+    const z = Math.max(z0, cursor + Math.max(...fp.map((x) => x.runIn)));
+    const end = z + Math.max(...fp.map((x) => x.len));
+    if (end > p.length - 140) break;
+    for (const f of g) setZ(f, Math.round(z));
+    kept.push(...g);
+    cursor = end;
+  }
+  p.features = kept;
+}
 
 export function parkStats(p) {
   let kickers = 0, rails = 0, drops = 0;
