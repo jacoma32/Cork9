@@ -15,6 +15,7 @@ export const DEFAULT_LOOK = { jacket: '#ff5a36', trim: '#1f2937', pants: '#1f293
 const DEFAULT_GEAR = { top: '#3b82f6', top2: '#1e3a8a', pattern: 'stripe', label: 'CORK9' };
 
 const lerp = (a, b, k) => a + (b - a) * k;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 // ---------------------------------------------------------------- gear graphics
@@ -174,58 +175,74 @@ export class RiderModel {
   }
 
   _buildFigure() {
-    const M = this.mats, F = this.figure, cap = (r, l, s = 10) => new THREE.CapsuleGeometry(r, l, 4, s);
+    const M = this.mats, F = this.figure, cap = (r, l, s = 12) => new THREE.CapsuleGeometry(r, l, 6, s);
+    // lathe helper: smooth body part from a side profile, squashed front-to-back
+    const lathe = (pts, sz = 0.78, segs = 20) => {
+      const g = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), segs);
+      g.scale(1, 1, sz);
+      g.computeVertexNormals();
+      return g;
+    };
     this.hips = new THREE.Group();
     F.add(this.hips);
-    const pelvis = this._mesh(cap(0.14, 0.12), M.pants);
-    pelvis.rotation.z = Math.PI / 2; pelvis.scale.set(1, 1, 0.85);
+    const pelvis = this._mesh(lathe([[0.001, -0.1], [0.12, -0.09], [0.165, -0.03], [0.175, 0.05], [0.16, 0.1], [0.001, 0.1]], 0.82), M.pants);
     this.hips.add(pelvis);
     this.legs = [];
     for (const s of [1, -1]) {
       const thigh = new THREE.Group();
-      thigh.position.set(s * 0.1, -0.02, 0);
+      thigh.position.set(s * 0.1, -0.03, 0);
       this.hips.add(thigh);
-      const tm = this._mesh(cap(0.098, 0.28), M.pants); tm.position.y = -0.22; thigh.add(tm);
+      // baggy pants: a tapered thigh, a knee, and a flared shin that covers the boot cuff
+      const tm = this._mesh(lathe([[0.001, 0.02], [0.1, 0.0], [0.112, -0.12], [0.1, -0.33], [0.088, -0.45], [0.001, -0.47]], 0.95, 14), M.pants); thigh.add(tm);
       const knee = new THREE.Group(); knee.position.y = -0.45; thigh.add(knee);
-      const kp = this._mesh(new THREE.SphereGeometry(0.095, 10, 8), M.pants); knee.add(kp);
-      const sm = this._mesh(cap(0.088, 0.26), M.pants); sm.position.y = -0.2; knee.add(sm);
-      const cuff = this._mesh(new THREE.CylinderGeometry(0.1, 0.112, 0.12, 12), M.pants); cuff.position.y = -0.36; knee.add(cuff);
+      const kp = this._mesh(new THREE.SphereGeometry(0.09, 12, 10), M.pants); knee.add(kp);
+      const sm = this._mesh(lathe([[0.001, 0.02], [0.086, 0.0], [0.083, -0.15], [0.096, -0.3], [0.112, -0.38], [0.11, -0.4], [0.001, -0.4]], 0.95, 14), M.pants); knee.add(sm);
       const ankle = new THREE.Group(); ankle.position.y = -0.43; knee.add(ankle);
-      const bt = this._mesh(new RoundedBoxGeometry(0.15, 0.17, 0.31, 3, 0.04), M.boot); bt.position.set(0, 0.04, 0.035); ankle.add(bt);
-      for (const by of [0.06, 0.12]) { const bk = this._mesh(new THREE.BoxGeometry(0.16, 0.018, 0.04), M.pole); bk.position.set(0, by, 0.1); ankle.add(bk); }
+      // ski boot: tall shell with a cuff and buckles
+      const shell = this._mesh(new RoundedBoxGeometry(0.13, 0.13, 0.31, 3, 0.04), M.boot); shell.position.set(0, 0.04, 0.035); ankle.add(shell);
+      const cuff = this._mesh(new RoundedBoxGeometry(0.135, 0.2, 0.16, 3, 0.04), M.boot); cuff.position.set(0, 0.14, -0.01); ankle.add(cuff);
+      for (const by of [0.07, 0.13, 0.19]) { const bk = this._mesh(new THREE.BoxGeometry(0.142, 0.014, 0.03), M.pole); bk.position.set(0, by, 0.06); ankle.add(bk); }
       this.legs.push({ thigh, knee, ankle, s });
     }
     this.torso = new THREE.Group();
-    this.torso.position.y = 0.05;
+    this.torso.position.y = 0.04;
     this.hips.add(this.torso);
-    const chest = this._mesh(cap(0.2, 0.26, 14), M.jacket); chest.position.y = 0.3; chest.scale.set(1.08, 1, 0.78); this.torso.add(chest);
-    const hem = this._mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.07, 14), M.trim); hem.position.y = 0.06; hem.scale.z = 0.8; this.torso.add(hem);
-    const zip = this._mesh(new THREE.BoxGeometry(0.02, 0.42, 0.012), M.trim); zip.position.set(0, 0.32, 0.158); this.torso.add(zip);
+    // jacket: hangs over the hips, puffy chest, sloping shoulders
+    const jacket = this._mesh(lathe([[0.001, -0.14], [0.185, -0.14], [0.2, -0.05], [0.19, 0.08], [0.205, 0.22], [0.215, 0.36], [0.205, 0.46], [0.16, 0.54], [0.09, 0.585], [0.001, 0.59]], 0.74, 24), M.jacket);
+    this.torso.add(jacket);
+    const hem = this._mesh(new THREE.TorusGeometry(0.188, 0.018, 6, 24), M.trim); hem.rotation.x = Math.PI / 2; hem.scale.y = 0.74; hem.position.y = -0.135; this.torso.add(hem);
+    const zip = this._mesh(new THREE.BoxGeometry(0.016, 0.62, 0.012), M.trim); zip.position.set(0, 0.22, 0.152); this.torso.add(zip);
     for (const s of [1, -1]) {
-      const yoke = this._mesh(new RoundedBoxGeometry(0.15, 0.06, 0.24, 2, 0.02), M.trim); yoke.position.set(s * 0.13, 0.52, 0); yoke.rotation.z = s * -0.25; this.torso.add(yoke);
+      const yoke = this._mesh(new RoundedBoxGeometry(0.13, 0.05, 0.2, 2, 0.02), M.trim); yoke.position.set(s * 0.12, 0.5, 0); yoke.rotation.z = s * -0.35; this.torso.add(yoke);
+      const pocket = this._mesh(new RoundedBoxGeometry(0.09, 0.07, 0.02, 2, 0.008), M.trim); pocket.position.set(s * 0.1, 0.06, 0.145); this.torso.add(pocket);
     }
-    const pack = this._mesh(new RoundedBoxGeometry(0.27, 0.34, 0.11, 3, 0.04), M.frame); pack.position.set(0, 0.32, -0.17); this.torso.add(pack);
-    const hood = this._mesh(new THREE.SphereGeometry(0.12, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.jacket); hood.position.set(0, 0.54, -0.12); hood.rotation.x = -0.9; hood.scale.set(1.1, 0.7, 1); this.torso.add(hood);
-    const gaiter = this._mesh(new THREE.CylinderGeometry(0.085, 0.1, 0.12, 12), M.trim); gaiter.position.y = 0.6; this.torso.add(gaiter);
-    this.head = new THREE.Group(); this.head.position.y = 0.73; this.torso.add(this.head);
-    const face = this._mesh(new THREE.SphereGeometry(0.105, 16, 12), M.skin); this.head.add(face);
-    const helm = this._mesh(new THREE.SphereGeometry(0.138, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), M.helmet); helm.position.y = 0.012; this.head.add(helm);
-    const brim = this._mesh(new THREE.BoxGeometry(0.16, 0.015, 0.05), M.helmet); brim.position.set(0, 0.045, 0.125); this.head.add(brim);
-    for (const s of [1, -1]) { const ear = this._mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 12), M.helmet); ear.rotation.z = Math.PI / 2; ear.position.set(s * 0.125, -0.03, -0.005); this.head.add(ear); }
-    const strap = this._mesh(new THREE.CylinderGeometry(0.143, 0.143, 0.042, 20, 1, true), M.frame); strap.position.y = 0.0; this.head.add(strap);
-    const frame = this._mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.085, 20, 1, true, -1.0, 2.0), M.frame); frame.position.y = 0.0; this.head.add(frame);
-    const lens = this._mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.068, 20, 1, true, -0.92, 1.84), M.lens); lens.position.y = 0.0; this.head.add(lens);
+    const pack = this._mesh(new RoundedBoxGeometry(0.26, 0.36, 0.11, 3, 0.045), M.frame); pack.position.set(0, 0.28, -0.17); this.torso.add(pack);
+    for (const s of [1, -1]) { const strap = this._mesh(new THREE.BoxGeometry(0.035, 0.42, 0.02), M.frame); strap.position.set(s * 0.09, 0.3, 0.148); strap.rotation.z = s * 0.06; this.torso.add(strap); }
+    const hood = this._mesh(new THREE.SphereGeometry(0.12, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.jacket); hood.position.set(0, 0.53, -0.11); hood.rotation.x = -0.9; hood.scale.set(1.15, 0.7, 1); this.torso.add(hood);
+    const gaiter = this._mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.13, 14), M.trim); gaiter.position.y = 0.62; this.torso.add(gaiter);
+    this.head = new THREE.Group(); this.head.position.y = 0.76; this.torso.add(this.head);
+    const face = this._mesh(new THREE.SphereGeometry(0.1, 18, 14), M.skin); face.scale.set(0.95, 1.08, 1); this.head.add(face);
+    const nose = this._mesh(new THREE.SphereGeometry(0.022, 8, 6), M.skin); nose.position.set(0, -0.035, 0.1); this.head.add(nose);
+    const mask = this._mesh(new THREE.SphereGeometry(0.104, 16, 8, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38), M.trim); mask.position.y = -0.005; this.head.add(mask);
+    const helm = this._mesh(new THREE.SphereGeometry(0.138, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), M.helmet); helm.position.y = 0.015; helm.scale.set(1, 1, 1.08); this.head.add(helm);
+    const brim = this._mesh(new THREE.BoxGeometry(0.17, 0.014, 0.05), M.helmet); brim.position.set(0, 0.05, 0.13); this.head.add(brim);
+    for (const s of [1, -1]) { const ear = this._mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.03, 14), M.helmet); ear.rotation.z = Math.PI / 2; ear.position.set(s * 0.122, -0.03, -0.005); this.head.add(ear); }
+    const strap = this._mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.04, 22, 1, true), M.frame); this.head.add(strap);
+    const frame = this._mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.085, 22, 1, true, -1.0, 2.0), M.frame); this.head.add(frame);
+    const lens = this._mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.068, 22, 1, true, -0.92, 1.84), M.lens); this.head.add(lens);
     this.arms = [];
     for (const s of [1, -1]) {
-      const sh = new THREE.Group(); sh.position.set(s * 0.25, 0.48, 0); this.torso.add(sh);
-      const sp = this._mesh(new THREE.SphereGeometry(0.085, 10, 8), M.jacket); sh.add(sp);
-      const ua = this._mesh(cap(0.072, 0.2), M.jacket); ua.position.y = -0.15; sh.add(ua);
+      const sh = new THREE.Group(); sh.position.set(s * 0.235, 0.47, 0); this.torso.add(sh);
+      const sp = this._mesh(new THREE.SphereGeometry(0.08, 12, 10), M.jacket); sp.position.y = -0.02; sh.add(sp);
+      const ua = this._mesh(lathe([[0.001, 0.0], [0.08, -0.02], [0.084, -0.14], [0.072, -0.3], [0.001, -0.32]], 1, 12), M.jacket); sh.add(ua);
       const el = new THREE.Group(); el.position.y = -0.31; sh.add(el);
-      const fa = this._mesh(cap(0.065, 0.18), M.jacket); fa.position.y = -0.13; el.add(fa);
-      const cuff = this._mesh(new THREE.CylinderGeometry(0.07, 0.072, 0.05, 10), M.trim); cuff.position.y = -0.24; el.add(cuff);
-      const hand = new THREE.Group(); hand.position.y = -0.3; el.add(hand);
-      const gl = this._mesh(new RoundedBoxGeometry(0.09, 0.12, 0.1, 2, 0.03), M.gloves); hand.add(gl);
-      const th = this._mesh(cap(0.022, 0.05, 6), M.gloves); th.position.set(-s * 0.045, 0.01, 0.04); th.rotation.z = s * 0.6; hand.add(th);
+      const ep = this._mesh(new THREE.SphereGeometry(0.066, 10, 8), M.jacket); el.add(ep);
+      const fa = this._mesh(lathe([[0.001, 0.0], [0.07, -0.02], [0.072, -0.14], [0.078, -0.25], [0.001, -0.26]], 1, 12), M.jacket); el.add(fa);
+      const cuff = this._mesh(new THREE.TorusGeometry(0.068, 0.014, 6, 14), M.trim); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.25; el.add(cuff);
+      const hand = new THREE.Group(); hand.position.y = -0.31; el.add(hand);
+      const gl = this._mesh(new RoundedBoxGeometry(0.1, 0.13, 0.11, 3, 0.035), M.gloves); hand.add(gl);
+      const gc = this._mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.07, 12), M.gloves); gc.position.y = 0.07; hand.add(gc);
+      const th = this._mesh(cap(0.024, 0.05, 8), M.gloves); th.position.set(-s * 0.05, 0.01, 0.04); th.rotation.z = s * 0.6; hand.add(th);
       this.arms.push({ sh, el, hand, s });
     }
   }
@@ -334,8 +351,14 @@ export class RiderModel {
     this.body.position.y = -0.95 + (0.975 - hipsY) * P.air * 0.85;
     const breathe = pose.idle ? Math.sin(pose.t * 1.6) * 0.02 : 0;
     this.torso.rotation.x = 0.1 + c * 0.5 + breathe + P.gw * (grab === 3 ? 0.05 : board ? 0.75 : 0.25);
-    this.torso.rotation.z = board ? P.gw * (P.grab === 2 ? 0.35 : 0) : 0;
-    this.torso.rotation.y = P.twist;
+    // angulation: the hips lean into the turn, the upper body stays quieter and faces downhill
+    P.lean = lerp(P.lean || 0, pose.lean || 0, 1 - Math.exp(-8 * dt));
+    P.turn = lerp(P.turn || 0, pose.turn || 0, 1 - Math.exp(-6 * dt));
+    const ground = !pose.air && !pose.bail;
+    this.torso.rotation.z = board ? P.gw * (P.grab === 2 ? 0.35 : 0) : ground ? -P.lean * 0.55 : 0;
+    if (board && ground) this.torso.rotation.x += -P.lean * 0.2; // board riders stand sideways: toe/heel lean is about the torso's x axis
+    this.torso.rotation.y = P.twist + (ground ? clamp(P.turn * 0.12, -0.35, 0.35) : 0);
+    this.head.rotation.z = ground && !board ? -P.lean * 0.25 : 0;
 
     // gear tweaks for style (tweak = Shift held during a grab, shifty = Shift with no grab)
     P.tw = lerp(P.tw || 0, pose.tweak || 0, 1 - Math.exp(-10 * dt));
@@ -371,10 +394,24 @@ export class RiderModel {
       if (pose.bail) { tx = Math.sin(pose.t * 11 + A.s) * 1.3 - 1; tz = A.s * (0.6 + Math.sin(pose.t * 9) * 0.5); te = -0.6; }
       else if (board) { tx = -0.3; tz = A.s * (0.85 - P.air * 0.3); te = -0.35; }
       else if (pose.skate) { tx = -0.2 + Math.sin(pose.t * 6 + A.s * 1.5) * 0.7; tz = A.s * 0.2; te = -0.5; }
-      else { tx = -0.45 + P.air * -0.2; tz = A.s * (0.25 - Math.min(0.15, Math.abs(P.twist))); te = -0.6; }
+      else if (pose.air) { tx = -0.6; tz = A.s * (0.25 - Math.min(0.15, Math.abs(P.twist))); te = -0.7; }
+      else {
+        // athletic stance: hands forward at hip height, ready to plant
+        tx = -0.72; tz = A.s * 0.3; te = -0.95;
+        if (pose.plantT < 0.42 && pose.plantSide && (pose.plantSide > 0) === (A.s > 0)) {
+          const ph = Math.sin((pose.plantT / 0.42) * Math.PI);
+          tx -= ph * 0.45; te += ph * 0.55;
+        }
+      }
       const e = new THREE.Euler(lerp(A.sh.rotation.x, tx, k), 0, lerp(A.sh.rotation.z, tz, k));
       A.sh.quaternion.setFromEuler(e);
       A.el.rotation.set(lerp(A.el.rotation.x, te, k), 0, 0);
+      // keep the pole pointing down and back whatever the arm is doing
+      for (const c of A.hand.children) if (c.userData.pole) {
+        const planting = pose.plantT < 0.42 && pose.plantSide && (pose.plantSide > 0) === (A.s > 0) && !pose.air;
+        const want = -(A.sh.rotation.x + A.el.rotation.x) + (pose.air ? 0.9 : planting ? -0.15 : 0.5);
+        c.rotation.x = lerp(c.rotation.x, want, k);
+      }
     });
     if (gw > 0.02 && !pose.bail) {
       const reaches = [];

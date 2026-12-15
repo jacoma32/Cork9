@@ -911,36 +911,43 @@ function updateHud() {
 }
 
 // ------------------------------------------------------------------ camera
-const camScale = () => ({ close: 0.78, normal: 1, far: 1.4 })[store.data.settings.camera] || 1;
+const camScale = () => ({ close: 0.82, normal: 1, far: 1.35 })[store.data.settings.camera] || 1;
 function snapCamera() {
   const t = player.com;
-  camPos.set(t.x - camDir.x * 6.5, t.y + 2.6, t.z - camDir.z * 6.5);
+  camPos.set(t.x - camDir.x * 3.7, t.y + 1.25, t.z - camDir.z * 3.7);
   camLook.copy(t);
   camera.position.copy(camPos);
   camera.lookAt(camLook);
 }
 let airCam = 0, debugCam = null;
-function chaseCamera(dt, target, vel, heading, inAir) {
+function chaseCamera(dt, target, vel, heading, inAir, lean = 0) {
   tmpV.set(vel.x, 0, vel.z);
   if (tmpV.lengthSq() < 1) tmpV.set(Math.sin(heading), 0, Math.cos(heading));
   tmpV.normalize();
-  camDir.lerp(tmpV, 1 - Math.exp(-2.8 * dt)).normalize();
-  airCam += ((inAir ? 1 : 0) - airCam) * (1 - Math.exp(-(inAir ? 2.5 : 1.5) * dt));
+  camDir.lerp(tmpV, 1 - Math.exp(-3.2 * dt)).normalize();
+  airCam += ((inAir ? 1 : 0) - airCam) * (1 - Math.exp(-(inAir ? 2.5 : 1.8) * dt));
   const sc = camScale();
-  const dist = (camMode === 0 ? 6.6 : camMode === 1 ? 11 : 4.2) * sc * (1 + airCam * 0.3);
-  const height = (camMode === 0 ? 2.5 : camMode === 1 ? 5 : 1.4) * sc + airCam * 1.2;
+  // modes: 0 = close follow (default, Cork7-style), 1 = wide, 2 = low & tight
+  const dist = [3.7, 7.5, 2.7][camMode] * sc * (1 + airCam * 0.35);
+  const height = [1.25, 3.2, 0.75][camMode] * sc + airCam * 0.7;
   tmpV2.set(target.x - camDir.x * dist, target.y + height, target.z - camDir.z * dist);
-  const gy = world.height(tmpV2.x, tmpV2.z) + 1.1;
+  const gy = world.height(tmpV2.x, tmpV2.z) + 0.7;
   if (tmpV2.y < gy) tmpV2.y = gy;
-  camPos.lerp(tmpV2, 1 - Math.exp(-7 * dt));
+  camPos.lerp(tmpV2, 1 - Math.exp(-10 * dt));
   if (camPos.y < gy) camPos.y = gy;
   camera.position.copy(camPos);
-  if (shake > 0.001) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake *= Math.exp(-6 * dt); }
-  const ahead = 3 * (1 - airCam * 0.7);
-  tmpV2.set(target.x + camDir.x * ahead, target.y + 0.4, target.z + camDir.z * ahead);
-  camLook.lerp(tmpV2, 1 - Math.exp(-10 * dt));
+  const sp = vel.length();
+  // a little vibration at speed and a jolt on hard landings
+  const buzz = store.data.settings.shake ? 0.01 * (sp / 20) ** 2 : 0;
+  const j = shake + buzz;
+  if (j > 0.001) { camera.position.x += (Math.random() - 0.5) * j; camera.position.y += (Math.random() - 0.5) * j; }
+  shake *= Math.exp(-6 * dt);
+  const ahead = 5 * (1 - airCam * 0.75);
+  tmpV2.set(target.x + camDir.x * ahead, target.y + 0.35 - (1 - airCam) * 0.25, target.z + camDir.z * ahead);
+  camLook.lerp(tmpV2, 1 - Math.exp(-12 * dt));
   camera.lookAt(camLook);
-  const fov = 60 + clamp(vel.length() * 0.55, 0, 16) + airCam * 4;
+  camera.rotateZ(-lean * 0.12 * (1 - airCam));
+  const fov = 64 + clamp(sp * 0.45, 0, 14) + airCam * 3;
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-3 * dt));
   camera.updateProjectionMatrix();
 }
@@ -1007,7 +1014,7 @@ function frame(now) {
   if (input.hit('KeyF') && state === 'gondola') startRun();
   if (input.hit('KeyR') && (state === 'play' || state === 'paused' || state === 'finishing')) { show(null); startRun(); }
   if (input.hit('KeyH') && state === 'play') { store.data.settings.hints = !store.data.settings.hints; store.save(); ctrlCtx = ''; updateGrabHint(player.context); }
-  if (input.hit('KeyC') && (state === 'play' || state === 'finishing')) { camMode = (camMode + 1) % 3; toast(['Chase cam', 'Far cam', 'Close cam'][camMode]); }
+  if (input.hit('KeyC') && (state === 'play' || state === 'finishing')) { camMode = (camMode + 1) % 3; toast(['Close cam', 'Wide cam', 'Low cam'][camMode]); }
 
   const inp = input.read();
   if (world) world.update(dt);
@@ -1037,7 +1044,7 @@ function frame(now) {
     const inAir = player.mode === 'air';
     riderModel.root.position.copy(player.com);
     riderModel.root.quaternion.copy(player.viewQuat);
-    riderModel.update({ crouch: player.crouch, grab: player.grab, grab2: player.grab2, tweak: player.tweak, shifty: player.shifty, bail: player.mode === 'bail', t: player.time, air: inAir, spin: inAir ? player.spinRate || 0 : 0, flip: inAir ? player.flipRate || 0 : 0, roll: inAir ? player.rollRate || 0 : 0, skate: player.skating }, dt);
+    riderModel.update({ crouch: player.crouch, grab: player.grab, grab2: player.grab2, tweak: player.tweak, shifty: player.shifty, bail: player.mode === 'bail', t: player.time, air: inAir, lean: player.mode === 'ground' ? player.lean : 0, turn: player.mode === 'ground' ? player.omega : 0, plantT: player.plantT, plantSide: player.plantSide, spin: inAir ? player.spinRate || 0 : 0, flip: inAir ? player.flipRate || 0 : 0, roll: inAir ? player.rollRate || 0 : 0, skate: player.skating }, dt);
     tracks.update(player, riderModel);
     trails.update(dt, store.data.settings.trails && inAir && player.airTime > 0.15, riderModel, 1);
 
@@ -1054,7 +1061,7 @@ function frame(now) {
 
     if (player.spraying > 0 && player.mode === 'ground') spray.emit(player.pos, player.vel, Math.ceil(player.spraying * 3), 2.5, 1.6);
     if (state === 'results') menuCamera(dt, 'menu');
-    else chaseCamera(dt, player.com, player.vel, player.heading, inAir);
+    else chaseCamera(dt, player.com, player.vel, player.heading, inAir, player.mode === 'ground' ? player.lean * (player.switch ? -1 : 1) : 0);
     if (state === 'play') updateHud();
     sfx.update(player.speed, player.spraying, inAir);
   } else if (state === 'paused') {

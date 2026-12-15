@@ -66,7 +66,7 @@ export class Player {
     this.mode = 'ground';
     this.charge = 0; this.crouch = 0.2; this.absorb = 0; this.lean = 0; this.grab = 0; this.grab2 = 0;
     this.railCooldown = 0; this.safeTimer = 0; this.airTime = 0; this.spraying = 0; this.spinRate = 0; this.flipRate = 0; this.rollRate = 0;
-    this.butter = null; this.tweak = 0; this.shifty = 0; this.edge = 0; this.skating = 0; this.carving = 0;
+    this.butter = null; this.tweak = 0; this.shifty = 0; this.edge = 0; this.skating = 0; this.carving = 0; this.omega = 0; this.plantT = 9; this.plantSide = 0; this.lastTurn = 0;
     this.world.normal(x, z, this.n);
     this.upOff.copy(this.n);
     this._groundQuat(this.n);
@@ -115,7 +115,7 @@ export class Player {
     if (this.mode === 'air') c = this.grab ? 1 : 0.5;
     else if (this.mode === 'rail') c = 0.42;
     else if (this.mode === 'bail') c = 0.6;
-    else c = Math.max(this.charge * 0.95, inp.tuck && !this.finished && !this.skating ? 0.75 : 0.18 + this.carving * 0.35, this.absorb, this.butter ? 0.35 : 0);
+    else c = Math.max(this.charge * 0.95, inp.tuck && !this.finished && !this.skating ? 0.78 : 0.3 + this.carving * 0.3, this.absorb, this.butter ? 0.35 : 0);
     this.crouch += (c - this.crouch) * (1 - Math.exp(-12 * dt));
     this.absorb = Math.max(0, this.absorb - dt * 2.2);
   }
@@ -184,6 +184,12 @@ export class Player {
       this.carving = Math.min(1, Math.abs(omega * speed) / (maxLat * 0.8));
     }
     this.heading += omega * dt;
+    this.omega = omega;
+    // pole plant at the start of each new turn
+    this.plantT = (this.plantT || 0) + dt;
+    const turnDir = Math.abs(omega) > 0.25 && speed > 3 && !skid ? Math.sign(omega) : 0;
+    if (turnDir && turnDir !== this.lastTurn && this.plantT > 0.45) { this.plantSide = turnDir; this.plantT = 0; }
+    if (turnDir) this.lastTurn = turnDir;
     const latG = clamp((omega * speed) / G, -1.4, 1.4);
     const leanTarget = skid ? -steer * 0.25 * (this.switch ? -1 : 1) : -Math.atan(latG) * (this.switch ? -1 : 1);
     this.lean += (leanTarget - this.lean) * (1 - Math.exp(-8 * dt));
