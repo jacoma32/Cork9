@@ -70,6 +70,11 @@ export class World {
     this.noise = makeNoise(park.seed);
     this.snow = snowTextures();
     this.startZ = -8;
+    this.drops = [];
+    this._defineDrops();
+    let minCx = 0;
+    for (let z = 0; z < park.length; z += 20) minCx = Math.min(minCx, this.cx(z));
+    this.gx = minCx - park.halfW - 22;
     this._defineFeatures();
     this._terrain();
     this._featureMeshes();
@@ -85,8 +90,34 @@ export class World {
   }
 
   // ---------------- height functions ----------------
+  // the run curves gently left and right; x = cx(z) is the middle of the course
+  cx(z) {
+    const p = this.park;
+    if (!p.curve) return 0;
+    const L = p.length;
+    const ramp = smooth(z / 220) * (1 - smooth((z - (L - 160)) / 150));
+    if (ramp <= 0) return 0;
+    return p.curve * ramp * (0.65 * Math.sin(z / 310 + p.seed) + 0.35 * Math.sin(z / 170 + p.seed * 2));
+  }
+
+  // jumps sit on stepped terrain: the hill drops away under each landing
+  _defineDrops() {
+    const list = [];
+    for (const def of this.park.features) {
+      if (def[0] === 'k') { const s = KICKERS[def[1]]; list.push({ z: def[2] + s.Lt + s.G, len: s.Ll, D: s.D }); }
+      else if (def[0] === 'd') { const D = def[3] || 4, Lr = Math.max(14, D * 4); list.push({ z: def[1] + Lr + 6, len: 60, D: D * 3 }); }
+    }
+    list.sort((a, b) => a.z - b.z);
+    for (const d of list) {
+      const prev = this.drops[this.drops.length - 1];
+      if (prev && Math.abs(prev.z - d.z) < 15) { if (d.D > prev.D) { prev.D = d.D; prev.len = d.len; prev.z = d.z; } }
+      else this.drops.push({ ...d });
+    }
+  }
+
   base(x, z) {
     const p = this.park, g = p.grade, L = p.length;
+    x -= this.cx(z);
     let y;
     if (z < 0) {
       y = -g * 1.15 * z;
@@ -94,7 +125,8 @@ export class World {
     } else if (z <= L) y = -g * z;
     else { const d = z - L; y = -g * L - g * 25 * (1 - Math.exp(-d / 25)); }
     const wave = smooth(z / 100) * (1 - smooth((z - (L - 80)) / 80));
-    y += 2.5 * Math.sin(z * 0.021 + p.seed) * wave;
+    y += (2.5 * Math.sin(z * 0.021 + p.seed) + 6 * Math.sin(z / 330 + p.seed * 3)) * wave;
+    for (let i = 0; i < this.drops.length; i++) { const d = this.drops[i]; if (z > d.z) y -= d.D * smooth((z - d.z) / d.len); }
     y += 0.0015 * x * x;
     const ax = Math.abs(x);
     if (ax > p.halfW) {
@@ -154,8 +186,9 @@ export class World {
     for (const def of this.park.features) {
       const t = def[0];
       if (t === 'k') {
-        const s = KICKERS[def[1]], z = def[2], x = def[3] || 0;
-        const { Lt, Ht, G, Ll } = s, Hd = Ht * 0.82;
+        const s = KICKERS[def[1]], z = def[2];
+        const x = (def[3] || 0) + this.cx(z + (s.Lt + s.G + s.Ll) / 2);
+        const { Lt, Ht, G, Ll } = s, Hd = Ht * 0.9;
         const prof = (u) => {
           if (u < 0) return 0;
           if (u <= Lt) { const k = u / Lt; return Ht * k * k; }
@@ -172,18 +205,20 @@ export class World {
         const hwAt = (u) => (u <= Lt ? hw0 : hw0 * (1 + 0.75 * smooth((u - Lt) / (G * 0.7 + 2))));
         this.features.push({ type: 'kicker', size: def[1], x, z, hw: hw0 * 1.75, hwAt, reach: hw0 * 1.75 + Ht, sideSlope: 1, len: Lt + G + Ll, prof, samples, lipU: Lt, knuckleU: Lt + G, Ht, Ll });
       } else if (t === 'rail' || t === 'box') {
-        const z = def[1], x = def[2] || 0, len = def[3] || 14;
-        const Lt = 3, Ht = 0.5;
+        const z = def[1], len = def[3] || 14;
+        const x = (def[2] || 0) + this.cx(z + len / 2);
+        const Lt = 4, Ht = 0.8;
         const prof = (u) => (u >= 0 && u <= Lt ? Ht * (u / Lt) * (u / Lt) : 0);
         const samples = [];
         for (let i = 0; i <= 10; i++) samples.push((Lt * i) / 10);
         samples.push(Lt + 0.002);
         const hw = t === 'box' ? 0.95 : 0.8;
         this.features.push({ type: 'onramp', x, z, hw, hwAt: () => hw, reach: hw + 1, sideSlope: 1.5, len: Lt + 0.002, prof, samples, lipU: Lt, Ht });
-        const z0 = z + Lt + 0.35, z1 = z0 + len;
-        this.rails.push({ kind: t, x, z0, z1, y0: this.base(x, z0) + 0.62, y1: this.base(x, z1) + 0.62, hw: t === 'box' ? 0.42 : 0.16 });
+        const z0 = z + Lt + 0.4, z1 = z0 + len;
+        this.rails.push({ kind: t, x, z0, z1, y0: this.base(x, z0) + 0.95, y1: this.base(x, z1) + 0.95, hw: t === 'box' ? 0.42 : 0.16 });
       } else if (t === 'd') {
-        const z = def[1], x = def[2] || 0, D = def[3] || 4;
+        const z = def[1], D = def[3] || 4;
+        const x = (def[2] || 0) + this.cx(z + 15);
         const Lr = Math.max(14, D * 4), T = 8;
         const prof = (u) => (u < 0 ? 0 : u <= Lr ? D * smooth(u / Lr) : u <= Lr + T ? D : 0);
         const samples = [];
@@ -197,15 +232,16 @@ export class World {
   // ---------------- terrain mesh ----------------
   _terrain() {
     const p = this.park;
-    const x0 = -p.halfW - 130, x1 = p.halfW + 130, z0 = -400, z1 = p.length + 300, step = this.quality === 'low' ? 3.5 : 2.5;
+    const x0 = -p.halfW - 170, x1 = p.halfW + 170, z0 = -400, z1 = p.length + 300, step = this.quality === 'low' ? 4 : this.quality === 'medium' ? 3 : 2.5;
     const nx = Math.round((x1 - x0) / step) + 1, nz = Math.round((z1 - z0) / step) + 1;
     const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2);
     const rock = new THREE.Color(p.rock), rockDark = rock.clone().multiplyScalar(0.6);
     const snow = new THREE.Color('#f5f8ff'), shade = new THREE.Color('#dde7f5'), groomed = new THREE.Color('#fbfcff'), tmp = new THREE.Color();
     for (let j = 0; j < nz; j++) {
       const z = z0 + j * step;
+      const cz = this.cx(z);
       for (let i = 0; i < nx; i++) {
-        const x = x0 + i * step, k = j * nx + i;
+        const lx = x0 + i * step, x = lx + cz, k = j * nx + i;
         const y = this.base(x, z);
         pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
         uv[k * 2] = x / 7; uv[k * 2 + 1] = z / 7;
@@ -213,7 +249,7 @@ export class World {
         const slope = Math.hypot(gx, gz);
         const n = this.noise.fbm(x * 0.05, z * 0.05, 3);
         const r = smooth((slope - 0.95 + (n - 0.5) * 0.7) / 0.45);
-        const inPark = Math.abs(x) < p.halfW - 2 && z > -10 && z < p.length + 40;
+        const inPark = Math.abs(lx) < p.halfW - 2 && z > -10 && z < p.length + 40;
         tmp.copy(inPark ? groomed : snow).lerp(shade, (inPark ? 0.15 : 0.45) * (0.5 + 0.5 * Math.sin(x * 0.05 + z * 0.02)));
         if (r > 0) tmp.lerp(n > 0.5 ? rock : rockDark, r * 0.92);
         col[k * 3] = tmp.r; col[k * 3 + 1] = tmp.g; col[k * 3 + 2] = tmp.b;
@@ -402,19 +438,20 @@ export class World {
   _trees() {
     const p = this.park, R = this.rand;
     const spots = [];
-    const gx = -(p.halfW + 20);
-    const dens = (p.treeDensity || 1) * (this.quality === 'low' ? 0.55 : 1);
+    const gx = this.gx;
+    const dens = (p.treeDensity || 1) * (this.quality === 'low' ? 0.5 : 1) * (p.length > 2500 ? 0.75 : 1);
     const okSpot = (x, z) => {
       if (x > gx - 10 && x < gx + 5) return false;
-      if (z > -45 && z < 12 && Math.abs(x) < 26) return false;
-      if (z > p.length - 10 && z < p.length + 230 && Math.abs(x) < p.halfW - 2) return false;
+      const lx = x - this.cx(z);
+      if (z > -45 && z < 12 && Math.abs(lx) < 26) return false;
+      if (z > p.length - 10 && z < p.length + 230 && Math.abs(lx) < p.halfW - 2) return false;
       return true;
     };
     for (let z = -380; z < p.length + 280; z += 2.4 / dens) {
       for (const side of [-1, 1]) {
         if (R() < 0.3) continue;
         const d = 2 + Math.pow(R(), 1.3) * 95;
-        const x = side * (p.halfW + d) + (R() - 0.5) * 2;
+        const x = side * (p.halfW + d) + (R() - 0.5) * 2 + this.cx(z);
         if (!okSpot(x, z)) continue;
         if (0.013 * d > 1.1 && R() < 0.6) continue;
         spots.push([x, z, 0.75 + R() * 0.75]);
@@ -422,14 +459,14 @@ export class World {
     }
     for (let z = 20; z < p.length; z += 45 / dens) for (const side of [-1, 1]) {
       if (R() < 0.4) continue;
-      const cx = side * (p.halfW + 2 + R() * 6), cz = z + R() * 20;
+      const cz = z + R() * 20, cx = side * (p.halfW + 2 + R() * 6) + this.cx(cz);
       for (let k = 0; k < 4; k++) spots.push([cx + (R() - 0.5) * 6, cz + (R() - 0.5) * 8, 0.55 + R() * 0.6, k === 0 ? 'small' : null]);
     }
     for (const [z0, z1, count] of p.glades || []) {
       let placed = 0, tries = 0;
       while (placed < count && tries++ < count * 20) {
-        const x = (R() * 2 - 1) * (p.halfW - 6), z = z0 + R() * (z1 - z0);
-        let clear = Math.abs(x) > 21; // glades flank the run; the middle stays open
+        const lx = (R() * 2 - 1) * (p.halfW - 6), z = z0 + R() * (z1 - z0), x = lx + this.cx(z);
+        let clear = Math.abs(lx) > 21; // glades flank the run; the middle stays open
         for (const f of this.features) if (z > f.z - 55 && z < f.z + f.len + 10 && Math.abs(x - f.x) < f.reach + 7) clear = false; // keep run-ins clear
         for (const r of this.rails) if (z > r.z0 - 10 && z < r.z1 + 6 && Math.abs(x - r.x) < 5) clear = false;
         if (!clear) continue;
@@ -478,16 +515,17 @@ export class World {
     const p = this.park, R = makeRng(p.seed + 5);
     const geos = buildRocks(p.seed, p.rock);
     const lists = geos.map(() => []);
-    const gx = -(p.halfW + 20);
-    for (let i = 0; i < 260; i++) {
+    const gx = this.gx;
+    const nRocks = Math.round(260 * Math.max(1, p.length / 1400));
+    for (let i = 0; i < nRocks; i++) {
       const side = R() < 0.5 ? -1 : 1;
-      const d = 6 + Math.pow(R(), 0.8) * 110;
-      const x = side * (p.halfW + d), z = -300 + R() * (p.length + 500);
+      const d = 6 + Math.pow(R(), 0.8) * 130;
+      const z = -300 + R() * (p.length + 500), x = side * (p.halfW + d) + this.cx(z);
       if (x > gx - 10 && x < gx + 5) continue;
       const big = d > 40 ? 2 + R() * 5 : 0.6 + R() * 1.6;
       lists[i % geos.length].push([x, z, big]);
     }
-    for (let z = 40; z < p.length; z += 70) lists[0].push([(R() < 0.5 ? -1 : 1) * (p.halfW + 1 + R() * 4), z + R() * 30, 0.7 + R() * 0.8]);
+    for (let z = 40; z < p.length; z += 70) { const zz = z + R() * 30; lists[0].push([(R() < 0.5 ? -1 : 1) * (p.halfW + 1 + R() * 4) + this.cx(zz), zz, 0.7 + R() * 0.8]); }
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), e = new THREE.Euler();
     geos.forEach((g, gi) => {
@@ -514,13 +552,13 @@ export class World {
     let i = 0, j = 0;
     for (let z = 8; z < p.length + 10; z += 5) {
       for (const s of [-1, 1]) {
-        const x = s * (p.halfW - 0.5);
-        const y0 = this.base(x, z), y1 = this.base(x, z + 5);
-        a.set(0, y1 - y0, 5).normalize();
+        const x = s * (p.halfW - 0.5) + this.cx(z), xb = s * (p.halfW - 0.5) + this.cx(z + 5);
+        const y0 = this.base(x, z), y1 = this.base(xb, z + 5);
+        a.set(xb - x, y1 - y0, 5).normalize();
         up.set(0, 1, 0).addScaledVector(a, -a.y).normalize();
         nn.crossVectors(a, up);
         m.makeBasis(a, up, nn);
-        m.setPosition(x, (y0 + y1) / 2 + 0.7, z + 2.5);
+        m.setPosition((x + xb) / 2, (y0 + y1) / 2 + 0.7, z + 2.5);
         nets.setMatrixAt(i++, m);
         m.makeTranslation(x, y0 + 0.8, z);
         posts.setMatrixAt(j++, m);
@@ -639,7 +677,7 @@ export class World {
     const headMat = new THREE.MeshStandardMaterial({ color: '#fff3d0', emissive: '#ffd58a', emissiveIntensity: 3 });
     const glowMat = new THREE.SpriteMaterial({ map: tex, color: '#ffd9a0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     for (let z = 20; z < p.length + 40; z += 38) for (const s of [-1, 1]) {
-      const x = s * (p.halfW + 3), y = this.base(x, z);
+      const x = s * (p.halfW + 3) + this.cx(z), y = this.base(x, z);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 8, 6), poleMat);
       pole.position.set(x, y + 4, z);
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.25, 0.5), headMat);
@@ -691,8 +729,7 @@ export class World {
   // ---------------- gondola ----------------
   _gondola() {
     const p = this.park, R = this.root;
-    const gx = -(p.halfW + 20);
-    this.gx = gx;
+    const gx = this.gx;
     const zt = -40, zb = p.length + 170;
     const A = new THREE.Vector3(gx, this.base(gx, zt) + 11, zt);
     const B = new THREE.Vector3(gx, this.base(gx, zb) + 11, zb);

@@ -758,7 +758,7 @@ function showResults() {
   const rank = store.addRun(park.id, sport, entry);
   const pb = score > prevBest && score > 0;
   if (pb || !store.ghost(park.id, sport)) store.setGhost(park.id, sport, recording);
-  const coins = Math.round(score / 10) + 50 + (pb && prevBest ? 250 : 0);
+  const coins = Math.round(score / 60) + 50 + (pb && prevBest ? 250 : 0);
   store.data.coins += coins;
   const st = store.data.stats;
   st.runs++; st.tricks += s.tricks + s.rails; st.airtime += s.airtime; st.bestScore = Math.max(st.bestScore, score);
@@ -776,6 +776,7 @@ function showResults() {
     stat('Tricks landed', s.tricks + s.rails),
     stat('Total air', s.airtime.toFixed(1) + ' s'),
     stat('Biggest air', s.bestAir.toFixed(2) + ' s'),
+    stat('Highest air', (s.bestHeight || 0).toFixed(1) + ' m'),
     stat('Top speed', speedText(s.topSpeed)),
     stat('Rail distance', s.railDist.toFixed(0) + ' m'),
     stat('Bails', s.bails),
@@ -858,9 +859,9 @@ const K = (keys, label, id = '') => `<span${id ? ` data-k="${id}"` : ''}>${keys.
 function ctrlBarHtml(ctx) {
   const g = GRAB_NAMES[sport];
   const rows = {
-    ground: [K(['A', 'D'], 'Carve'), K(['W'], 'Tuck · skate'), K(['S'], 'Brake'), K(['Shift'], 'Skid / hockey stop'), K(['Space'], 'Hold & release to pop'), K(['A', 'D'], '+ pop = pre-wind spin'), K(['Q'], 'Nose butter'), K(['E'], 'Tail butter')],
+    ground: [K(['A', 'D'], 'Carve'), K(['W'], 'Tuck · skate'), K(['S'], 'Brake'), K(['Shift'], 'Skid / hockey stop'), K(['Space'], 'Hold to charge, release to pop'), K(['A', 'D'], '+ pop = pre-wind spin'), K(['Q'], 'Nose butter'), K(['E'], 'Tail butter')],
     butter: [K(['A', 'D'], 'Spin the butter'), K(['Q', 'E'], 'Release to land it'), K(['Space'], 'Pop out (nollie)')],
-    air: [K(['A', 'D'], 'Spin'), K(['W', 'S'], 'Front / back flip'), K(['Q', 'E'], 'Cork / side flip'), ...['J', 'K', 'L', 'U', 'I', 'O'].map((key, i) => K([key], g[i], 'g' + (i + 1))), K(['Shift'], 'Tweak grab / shifty'), K(['2 keys'], 'Double grab')],
+    air: [K(['A', 'D'], 'Spin'), K(['W', 'S'], 'Front / back flip'), K(['Q', 'E'], 'Cork / side flip'), ...['J', 'K', 'L', 'U', 'I', 'O'].map((key, i) => K([key], g[i], 'g' + (i + 1))), K(['Shift'], 'Tweak grab / shifty'), K(['2 keys'], 'Double grab'), K(['Z'], 'Chill (slow spin)')],
     rail: [K(['A', 'D'], 'Balance'), K(['Q', 'E'], 'Nose / tail press'), K(['X'], 'Swap'), K(['Space'], 'Pop off'), K(['A', 'D'], '+ pop = 270 out')],
   };
   const always = [K(['C'], 'Camera'), K(['R'], 'Restart'), K(['Esc'], 'Pause'), K(['H'], 'Hide')];
@@ -957,7 +958,8 @@ function filmCamera(dt, target) {
     const seg = Math.floor(target.z / 45);
     const z = (seg + 1) * 45 + 8;
     const side = seg % 2 ? 1 : -1;
-    const x = clamp(target.x + side * (11 + (seg % 3) * 3), -park.halfW + 2, park.halfW - 2);
+    const cxz = world.cx(z);
+    const x = clamp(target.x + side * (11 + (seg % 3) * 3), cxz - park.halfW + 2, cxz + park.halfW - 2);
     replay.tripod.set(x, world.height(x, z) + 3 + (seg % 4), z);
     replay.tripodZ = z;
   }

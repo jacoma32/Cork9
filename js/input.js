@@ -31,6 +31,7 @@ export class Input {
     let jump = this.any('Space');
     let mod = this.any('ShiftLeft', 'ShiftRight');
     let swap = this.any('KeyX');
+    let chill = this.any('KeyZ');
     const held = [];
     GRAB_KEYS.forEach((keys, i) => { if (this.any(...keys)) held.push(i + 1); });
 
@@ -55,6 +56,7 @@ export class Input {
       jump = jump || b(0);
       mod = mod || b(4);
       swap = swap || b(5);
+      chill = chill || b(11);
       for (const [btn, g] of [[2, 1], [3, 2], [1, 3], [14, 4], [13, 5], [15, 6]]) if (b(btn) && !held.includes(g)) held.push(g);
       for (const [i, code] of [[9, 'Escape'], [8, 'KeyC'], [12, 'KeyF'], [10, 'KeyR']]) {
         if (b(i) && !this.prevPad[i]) this.padPressed.add(code);
@@ -78,6 +80,7 @@ export class Input {
       jump,
       jumpPressed,
       swapPressed,
+      chill,
       grab: held[0] || 0,
       grab2: held[1] || 0,
     };

@@ -17,10 +17,11 @@ export const GRAB_NAMES = {
 const MULT = ['', '', 'Double ', 'Triple ', 'Quad ', 'Quint '];
 
 // Physical constants (a 75 kg rider)
-const DRAG_STAND = 0.0055;   // 0.5·ρ·CdA / m, standing tall
-const DRAG_CROUCH = 0.0041;  // knees bent
-const DRAG_TUCK = 0.0024;    // full tuck
-const MU_SNOW = 0.045;       // waxed base on groomed snow
+const DRAG_STAND = 0.0038;   // 0.5·ρ·CdA / m, riding position
+const DRAG_CROUCH = 0.003;   // knees bent
+const DRAG_TUCK = 0.0016;    // full tuck
+const MU_SNOW = 0.04;        // waxed base on groomed snow
+const TOP_SPEED = 27.8;      // 100 km/h
 const MU_SKID = 0.8;         // sliding sideways on the edges
 const MAX_LAT_G = 1.6;       // how hard a carve can pull before the edge lets go
 
@@ -48,7 +49,8 @@ export class Player {
   resetRun(x, z, heading) {
     this.score = 0;
     this.combo = { count: 0, pot: 0, timer: 0, list: [] };
-    this.stats = { airtime: 0, bestAir: 0, topSpeed: 0, best: null, tricks: 0, bails: 0, rails: 0, railDist: 0, butters: 0 };
+    this.stats = { airtime: 0, bestAir: 0, topSpeed: 0, best: null, tricks: 0, bails: 0, rails: 0, railDist: 0, butters: 0, bestHeight: 0 };
+    this.repeats = {};
     this.finished = false;
     this.time = 0;
     this.safeHist = [];
@@ -75,7 +77,7 @@ export class Player {
   }
 
   get speed() { return this.vel.length(); }
-  comboMult() { return Math.min(5, 1 + 0.5 * (this.combo.count - 1)); }
+  comboMult() { return Math.min(5, 1 + 0.25 * (this.combo.count - 1)); }
   get context() { return this.mode === 'ground' && this.butter ? 'butter' : this.mode; }
 
   update(dt, inp) {
@@ -96,7 +98,7 @@ export class Player {
       if (sp > this.stats.topSpeed) this.stats.topSpeed = sp;
       const p = this.pos;
       if (this.world.treeHit(p.x, p.z, p.y)) this.bail('Hit a tree');
-      else if (Math.abs(p.x) > this.world.park.halfW + 75) this.bail('Out of bounds');
+      else if (Math.abs(p.x - this.world.cx(p.z)) > this.world.park.halfW + 75) this.bail('Out of bounds');
     }
     if (!this.finished && this.pos.z >= this.world.park.length && this.mode === 'ground') {
       if (this.butter) this._endButter(true);
@@ -217,6 +219,8 @@ export class Player {
     this.skating = 0;
     if (tuck && !skid && Math.abs(vf) < 5 && !fin) { vf += (vf >= 0 ? 1 : -1) * 1.8 * dt * (1 - Math.abs(vf) / 5); this.skating = 1; }
     v.copy(_f).multiplyScalar(vf).addScaledVector(_s, vs);
+    const vl = v.length();
+    if (vl > TOP_SPEED) v.multiplyScalar(TOP_SPEED / vl);
     this.spraying = (skid && speed > 3) ? Math.min(1, speed / 12) : this.carving > 0.5 ? this.carving * 0.6 : 0;
 
     // pop: hold to load, release to jump
@@ -226,13 +230,14 @@ export class Player {
       this.charge = 0;
       v.addScaledVector(n, (2.8 + 3.0 * c) * (1 + 0.35 * this.gear.pop / 100));
       this._takeoff('pop', steer);
+      this.popCharge = c;
       p.addScaledVector(v, dt);
       return;
     }
 
     p.addScaledVector(v, dt);
     const h = w.height(p.x, p.z);
-    if (p.y - h > 0.12) { this._takeoff('lip', steer); return; }
+    if (p.y - h > 0.12) { const c = this.charge; this._takeoff('lip', steer); this.popCharge = c * 0.6; return; }
     if (h - p.y > 0.75) { p.y = h; this.bail('Hit the side of a feature'); return; }
     p.y = h;
     const n2 = w.normal(p.x, p.z, _t);
@@ -246,7 +251,7 @@ export class Player {
     this.safeTimer += dt;
     if (this.safeTimer > 0.5) {
       this.safeTimer = 0;
-      if (w.extra(p.x, p.z) === 0 && speed > 2 && !fin && Math.abs(p.x) < w.park.halfW) {
+      if (w.extra(p.x, p.z) === 0 && speed > 2 && !fin && Math.abs(p.x - w.cx(p.z)) < w.park.halfW) {
         this.safeHist.push({ x: p.x, z: p.z, heading: Math.atan2(v.x, v.z), speed });
         if (this.safeHist.length > 80) this.safeHist.shift();
       }
@@ -261,10 +266,10 @@ export class Player {
     if (Math.abs(res) < 0.6 || force) {
       this.heading += k * Math.PI;
       const deg = Math.abs(k) * 180;
-      if (b.t > 0.35 || deg) {
+      if ((b.t > 0.25 || deg) && this.stats.butters < 4) {
         this.stats.butters++;
         const name = `${b.nose ? 'Nose' : 'Tail'} Butter${deg ? ' ' + deg : ''}`;
-        this._addTrick(name, Math.round((60 + deg * 0.9 + Math.min(b.t, 2) * 45) / 5) * 5, 'clean');
+        this._addTrick(name, deg >= 360 ? 800 : deg >= 180 ? 400 : 200, 'clean');
       }
       return false;
     }
@@ -291,6 +296,7 @@ export class Player {
     this.grabSeq = []; this.grab = 0; this.grab2 = 0;
     this.doubleGrab = 0; this.tweakTime = 0; this.shiftyTime = 0; this.tweak = 0; this.shifty = 0;
     this.switchTakeoff = this.switch;
+    this.popCharge = 0; this.takeoffY = this.pos.y; this.maxH = 0;
     this.flipLock = true;
     this.lean = 0;
     this.spraying = 0;
@@ -305,7 +311,7 @@ export class Player {
     this.airTime += dt;
     this.stats.airtime += dt;
     if (this.charge > 0 && !inp.jump) {
-      if (this.airTime < 0.2 && this.takeoffType === 'lip') v.y += (1.3 + 2.0 * this.charge) * (1 + 0.35 * this.gear.pop / 100);
+      if (this.airTime < 0.2 && this.takeoffType === 'lip') { v.y += (1.3 + 2.0 * this.charge) * (1 + 0.35 * this.gear.pop / 100); this.popCharge = this.charge; }
       this.charge = 0;
     }
 
@@ -313,6 +319,7 @@ export class Player {
     const sp = v.length();
     v.multiplyScalar(1 - (this.grab ? DRAG_CROUCH : DRAG_STAND) * sp * dt);
     p.addScaledVector(v, dt);
+    this.maxH = Math.max(this.maxH || 0, p.y - (this.takeoffY ?? p.y));
 
     let flipIn = (inp.flip || 0) * (this.settings.invertFlip ? -1 : 1);
     let rollIn = inp.roll || 0;
@@ -334,7 +341,9 @@ export class Player {
     const authority = this.settings.realisticAir ? (this.airTime < 0.35 ? 1 : 0.45) : 1;
     const gs = 1 + 0.3 * this.gear.spin / 100, gf = 1 + 0.3 * this.gear.flip / 100;
     const slow = g1 ? 0.8 : 1;
-    const spinMax = 7.2 * gs * slow, flipMax = 5.8 * gf * slow, rollMax = 5.2 * gf * slow;
+    // a charged pop spins and flips faster; holding Z ("chill") halves rotation speed
+    const boost = (1 + 0.35 * (this.popCharge || 0)) * (inp.chill ? 0.5 : 1);
+    const spinMax = 7.2 * gs * slow * boost, flipMax = 5.8 * gf * slow * boost, rollMax = 5.2 * gf * slow * boost;
     const k = 1 - Math.exp(-9 * dt * authority);
     const assist = this.settings.assist;
     let target;
@@ -395,13 +404,13 @@ export class Player {
     this.charge = 0;
     const st = this.gear.stability / 100;
     // knees can soak up about this much speed into the snow before they buckle
-    if (impact > 15 + 6 * st) { this.bail('Bottomed out on a flat landing'); return; }
+    if (impact > 18 + 6 * st) { this.bail('Bottomed out on a flat landing'); return; }
     if (inp.grab && this.airTime > 0.3) { this.bail('Landed still holding the grab'); return; }
     let quality;
     if (upDot > 0.82 - 0.12 * st && align > 0.87 - 0.14 * st) quality = 'clean';
     else if (upDot > 0.55 - 0.15 * st && align > 0.6 - 0.15 * st) quality = 'sketchy';
     else { this.bail(upDot <= 0.55 ? (Math.abs(this.flipAccum) + Math.abs(this.rollAccum) > 1 ? 'Under-rotated' : 'Landed off balance') : 'Caught an edge'); return; }
-    if (impact > 10.5 - 2 * st && quality === 'clean') quality = 'sketchy';
+    if (impact > 14 - 2 * st && quality === 'clean') quality = 'sketchy';
     if (vt > 1.5) {
       const back = fwd.dot(v) < 0;
       const vy = Math.atan2(v.x, v.z);
@@ -416,7 +425,9 @@ export class Player {
     this.grab = 0; this.grab2 = 0; this.lean = 0; this.tweak = 0; this.shifty = 0;
     this._groundQuat(n);
     if (this.airTime > this.stats.bestAir) this.stats.bestAir = this.airTime;
-    this._scoreAir(quality);
+    const scored = this._scoreAir(quality);
+    if (scored && quality === 'clean') this.combo.pot += Math.round(600 + 0.15 * this.combo.pot);
+    if (this.maxH > this.stats.bestHeight) this.stats.bestHeight = this.maxH;
     this.ev.onLand && this.ev.onLand(quality, impact);
   }
 
@@ -453,16 +464,31 @@ export class Player {
     else if (flips > 0) core = `${MULT[Math.min(flips, 5)]}${back ? 'Backflip' : 'Frontflip'}${spinDeg ? ' ' + spinDeg : ''}`;
     else if (spinDeg >= 180) core = `${dirWord}${spinDeg}`;
     let name = [core, grabName].filter(Boolean).join(' ');
-    let pts = spinDeg * 1.3 + inv * 500 + (inv && spinDeg >= 360 ? 250 : 0) + grabPts + air * 70;
-    if (!name && this.shiftyTime > 0.25) { name = 'Shifty'; pts += 150; }
-    if (!name) { if (air > 0.9) name = 'Straight Air'; else return; }
+    // Cork7-style scoring: rotation is worth the most (360 = 2,000, 720 = 8,000, 1080 = 18,000),
+    // each inversion adds 15%, plus air time and height
+    let pts = 2000 * (spinDeg / 360) ** 2 + 2000 * inv * inv;
+    pts *= 1 + 0.15 * inv;
+    if (held.length) {
+      const hold = Math.min(1, held[0][0]);
+      pts = (pts + 300) * (1 + 0.25 * hold);
+      if (seq.length >= 2 || (this.doubleGrab > 0.25 && held.length >= 2)) pts *= 1.3;
+      if (this.tweakTime > 0.25) pts *= 1.1;
+    }
+    if (!name && this.shiftyTime > 0.25) { name = 'Shifty'; pts += 500; }
+    pts += 180 * air + 48 * Math.max(0, this.maxH || 0);
+    if (!name) { if (air > 0.9) name = 'Straight Air'; else return false; }
     if (this.takeoffType === 'rail' && spinDeg >= 180 && !inv) name = name.replace(core, `${core} Out`);
     if (this.nollie) { name = 'Nollie ' + name; pts *= 1.1; }
-    if (this.switchTakeoff) { name = 'Switch ' + name; pts *= 1.2; }
-    if (q === 'sketchy') pts *= 0.55;
-    pts = Math.max(25, Math.round(pts / 5) * 5);
+    if (this.switchTakeoff) { name = 'Switch ' + name; pts *= 1.25; }
+    // repeats pay less: 70%, then 45%, then 30%
+    const key = core || name;
+    const n = this.repeats[key] = (this.repeats[key] || 0) + 1;
+    pts *= [1, 0.7, 0.45, 0.3][Math.min(n - 1, 3)];
+    if (q === 'sketchy') pts *= 0.5;
+    pts = Math.max(50, Math.round(pts / 10) * 10);
     this.stats.tricks++;
     this._addTrick(name, pts, q);
+    return true;
   }
 
   _addTrick(name, pts, q) {
@@ -502,7 +528,7 @@ export class Player {
     this.grab = 0; this.flip = 0; this.roll = 0; this.charge = 0;
     this.bal = clamp((this.pos.x - r.x) / (r.hw + 0.3), -1, 1) * 0.35;
     this.balVel = 0;
-    this.pressTime = 0; this.pressNose = 0; this.swaps = 0;
+    this.pressTime = 0; this.pressNose = 0; this.swaps = 0; this.railTime = 0;
     this.pos.y = ry;
     this.ev.onRail && this.ev.onRail(true);
   }
@@ -518,6 +544,7 @@ export class Player {
     p.x += (r.x - p.x) * Math.min(1, 15 * dt);
     this.vel.copy(dir).multiplyScalar(this.railSpeed);
     this.railDist += ds;
+    this.railTime += dt;
     // balance: an unstable lean you correct with A / D (boxes are easier than rails)
     const wobble = (r.kind === 'box' ? 0.9 : 1.6) * (1 - 0.5 * gG) * (0.5 + this.railSpeed / 14);
     this.balVel += ((Math.random() - 0.5) * 9 * wobble + this.bal * 1.6 - (inp.steer || 0) * 3.4) * dt;
@@ -552,13 +579,14 @@ export class Player {
     if (this.swaps) name += this.swaps > 1 ? ` · ${this.swaps}× Swap` : ' · Swap';
     if (this.pressTime > 0.4 && this.railSideways) name += ' · Press';
     if (this.rail.kind === 'box') name += ' (Box)';
-    let pts = (120 + d * 45) * (this.railSideways ? 1.25 : 1) * (1 + 0.5 * this.gear.grind / 100);
-    if (this.pressTime > 0.4) pts *= 1.25;
-    if (this.railOn) pts += 250;
-    pts += this.swaps * 120;
+    // Cork7-style: 1,000 a second on the bar, 600 per swap
+    let pts = 1000 * this.railTime * (this.railSideways ? 1.15 : 1) * (1 + 0.5 * this.gear.grind / 100);
+    if (this.pressTime > 0.4) pts *= 1.2;
+    if (this.railOn) pts += 600;
+    pts += this.swaps * 600;
     this.stats.rails++;
     this.stats.railDist += d;
-    this._addTrick(name, Math.round(pts / 5) * 5, 'clean');
+    this._addTrick(name, Math.round(pts / 10) * 10, 'clean');
   }
 
   _leaveRail(pop, steer) {
