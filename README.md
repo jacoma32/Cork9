@@ -47,14 +47,22 @@ Accounts are saved in the player's browser, so they stay on that device.
 
 ## Controls
 
-| On the snow | In the air |
-| --- | --- |
-| `A` `D` / arrows: turn | `A` `D`: spin |
-| `W`: tuck | `W` / `S`: front flip / back flip |
-| `S`: brake | Spin + flip together: corks, rodeos, mistys |
-| `Space`: hold to load, release to pop | `J` `K` `L` (or `1` `2` `3`): grabs |
+The control bar at the bottom of the screen changes with what you're doing (snow, butter, air, rail). Press `H` to hide it.
 
-`Space` pops you off a rail. `R` restarts, `C` changes the camera, `Esc` pauses.
+| On the snow | In the air | On rails |
+| --- | --- | --- |
+| `A` `D` carve (turns widen with speed) | `A` `D` spin | `A` `D` balance |
+| `W` tuck (skate when slow) | `W` / `S` front / back flip | `Q` / `E` nose / tail press |
+| `S` brake (snowplough) | `Q` / `E` roll: cork or side flip | `X` swap stance |
+| `Shift` skid, `Shift`+`A`/`D` hockey stop | `J` `K` `L` `U` `I` `O` six grabs | `Space` pop off (+`A`/`D` = 270 out) |
+| `Space` hold & release to pop, `A`/`D` to pre-wind | two grab keys = double grab | |
+| `Q` / `E` nose / tail butter, pop out for a nollie | `Shift` tweak / shifty | |
+
+`R` restart · `C` camera · `Esc` pause · `F` skip gondola. Gamepad and touch are supported too.
+
+### Physics
+
+Speeds come from real numbers: a 75 kg rider, aerodynamic drag for standing / crouched / tucked positions, waxed-base snow friction and skidding friction. Carved turns follow the ski's sidecut but can't pull more than about 1.6 g, so turns get wider at speed; skids and hockey stops scrub speed fast. Landings absorb speed, and flat landings or landing while still grabbing will take you out. Options in Settings: landing assist and realistic air control.
 
 ## Code layout
 

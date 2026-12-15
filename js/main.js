@@ -196,6 +196,57 @@ class Trails {
 const spray = new Spray();
 const snowfall = new Snowfall();
 const trails = new Trails();
+// ski / board tracks left in the snow
+class Tracks {
+  constructor() {
+    this.N = 2400;
+    this.lines = [0, 1].map(() => {
+      const pos = new Float32Array(this.N * 2 * 3), col = new Float32Array(this.N * 2 * 4);
+      const idx = [];
+      for (let i = 0; i < this.N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+      g.setIndex(idx);
+      g.setDrawRange(0, 0);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+      m.frustumCulled = false;
+      scene.add(m);
+      return { mesh: m, pos, col, n: 0, last: null, wasOn: false };
+    });
+    this.tmp = [];
+    this.c = new THREE.Color('#9db2cf');
+  }
+  clear() { for (const L of this.lines) { L.n = 0; L.last = null; L.wasOn = false; L.mesh.geometry.setDrawRange(0, 0); } }
+  update(player, model) {
+    const on = player.mode === 'ground';
+    const n = model.trailPoints(this.tmp);
+    const board = n === 2;
+    const width = board ? 0.26 : 0.09;
+    for (let k = 0; k < 2; k++) {
+      const L = this.lines[k];
+      if (board && k === 1) continue;
+      if (!on) { if (L.wasOn && L.n) L.col[(L.n - 1) * 8 + 3] = L.col[(L.n - 1) * 8 + 7] = 0; L.wasOn = false; continue; }
+      const a = this.tmp[k * 2], b = this.tmp[k * 2 + 1];
+      const cx = (a.x + b.x) / 2, cz = (a.z + b.z) / 2;
+      if (L.last && L.wasOn && Math.hypot(cx - L.last.x, cz - L.last.z) < 0.35) continue;
+      let dx = a.z - b.z, dz = -(a.x - b.x);
+      const dl = Math.hypot(dx, dz) || 1; dx = (dx / dl) * width / 2; dz = (dz / dl) * width / 2;
+      if (L.n >= this.N) { L.pos.copyWithin(0, 600 * 6); L.col.copyWithin(0, 600 * 8); L.n -= 600; }
+      const y1 = world.height(cx + dx, cz + dz) + 0.025, y2 = world.height(cx - dx, cz - dz) + 0.025;
+      const alpha = L.wasOn ? 0.32 + player.edge * 0.15 : 0;
+      L.pos.set([cx + dx, y1, cz + dz, cx - dx, y2, cz - dz], L.n * 6);
+      L.col.set([this.c.r, this.c.g, this.c.b, alpha, this.c.r, this.c.g, this.c.b, alpha], L.n * 8);
+      L.n++;
+      L.last = { x: cx, z: cz };
+      L.wasOn = true;
+      L.mesh.geometry.setDrawRange(0, Math.max(0, (L.n - 1) * 6));
+      L.mesh.geometry.attributes.position.needsUpdate = true;
+      L.mesh.geometry.attributes.color.needsUpdate = true;
+    }
+  }
+}
+const tracks = new Tracks();
 
 // ------------------------------------------------------------------ game state
 let state = 'loading';
@@ -237,6 +288,7 @@ function loadPark(p) {
   applyLighting(p);
   trails.setTint(p.aurora ? '#b9a6ff' : '#ffffff');
   player = new Player(world, sport, events);
+  if (typeof tracks !== 'undefined') tracks.clear();
   applyPlayerSettings();
   buildProgressMarks();
   applyQuality();
@@ -246,6 +298,8 @@ function applyPlayerSettings() {
   if (!player) return;
   player.sport = sport;
   player.settings.invertFlip = store.data.settings.invertFlip;
+  player.settings.assist = store.data.settings.assist !== false;
+  player.settings.realisticAir = store.data.settings.realisticAir !== false;
   player.gear = gearStats(store.data.equip, sport);
 }
 
@@ -526,8 +580,8 @@ $$('[data-set]').forEach((el) => el.addEventListener(el.type === 'range' ? 'inpu
   if (k === 'sound' || k === 'volume') { sfx.init(); sfx.setEnabled(s.sound, s.volume); }
   if (k === 'shadows') applyQuality();
   if (k === 'quality') { loadPark(park); player.resetRun(0, world.startZ, 0); }
-  if (k === 'invertFlip') applyPlayerSettings();
-  if (k === 'hints') updateGrabHint();
+  if (k === 'invertFlip' || k === 'assist' || k === 'realisticAir') applyPlayerSettings();
+  if (k === 'hints') { ctrlCtx = ''; updateGrabHint(); }
 }));
 $('#setUserSave').addEventListener('click', () => {
   try { auth.rename(account, $('#setUser').value); toast('Username updated'); renderTopbar(); } catch (e) { toast(e.message); }
@@ -657,6 +711,8 @@ function startRun() {
   $('#progGhost').style.display = ghostFrames ? 'block' : 'none';
   $('#trickFeed').innerHTML = '';
   trails.clear();
+  tracks.clear();
+  ctrlCtx = '';
   camDir.set(0, 0, 1);
   snapCamera();
   state = 'play';
@@ -753,7 +809,7 @@ $('#rpCam').addEventListener('click', () => { replay.cam = (replay.cam + 1) % 2;
 $('#rpExit').addEventListener('click', () => { overlay('replayUI', false); trails.clear(); state = 'results'; show('results'); });
 $('#rpScrub').addEventListener('input', (e) => { replay.t = (e.target.value / 1000) * replay.end; replay.tripodZ = -1e9; trails.clear(); });
 
-const fr = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), crouch: 0, grab: 0, bail: 0, air: 0, spin: 0, flip: 0 };
+const fr = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), crouch: 0, grab: 0, bail: 0, air: 0, spin: 0, flip: 0, tweak: 0, shifty: 0, grab2: 0, roll: 0 };
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), rpVel = new THREE.Vector3();
 function sampleFrames(frames, t, out) {
   let lo = 0, hi = frames.length - 1;
@@ -766,7 +822,7 @@ function sampleFrames(frames, t, out) {
   qa.set(a[4], a[5], a[6], a[7]); qb.set(b[4], b[5], b[6], b[7]);
   out.quat.slerpQuaternions(qa, qb, f);
   out.crouch = a[8] + (b[8] - a[8]) * f;
-  out.grab = a[9]; out.bail = a[10]; out.air = a[11] || 0; out.spin = a[12] || 0; out.flip = a[13] || 0;
+  out.grab = a[9]; out.bail = a[10]; out.air = a[11] || 0; out.spin = a[12] || 0; out.flip = a[13] || 0; out.tweak = a[14] || 0; out.shifty = a[15] || 0; out.grab2 = a[16] || 0; out.roll = a[17] || 0;
   return out;
 }
 
@@ -797,11 +853,27 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
 }
 function speedText(v) { return store.data.settings.units === 'mph' ? Math.round(v * 2.237) + ' mph' : Math.round(v * 3.6) + ' km/h'; }
-function updateGrabHint() {
+let ctrlCtx = '';
+const K = (keys, label, id = '') => `<span${id ? ` data-k="${id}"` : ''}>${keys.map((k) => `<kbd>${k}</kbd>`).join('')}${label}</span>`;
+function ctrlBarHtml(ctx) {
   const g = GRAB_NAMES[sport];
-  $('#grabHint').innerHTML = `<span><kbd>J</kbd>${g[0]}</span><span><kbd>K</kbd>${g[1]}</span><span><kbd>L</kbd>${g[2]}</span><span><kbd>C</kbd>Camera</span><span><kbd>R</kbd>Restart</span>`;
-  $('#grabHint').style.display = store.data.settings.hints ? '' : 'none';
-  $$('[data-touch]').forEach((b) => { const k = b.dataset.touch; if (k !== 'pop') b.textContent = g[+k - 1]; });
+  const rows = {
+    ground: [K(['A', 'D'], 'Carve'), K(['W'], 'Tuck · skate'), K(['S'], 'Brake'), K(['Shift'], 'Skid / hockey stop'), K(['Space'], 'Hold & release to pop'), K(['A', 'D'], '+ pop = pre-wind spin'), K(['Q'], 'Nose butter'), K(['E'], 'Tail butter')],
+    butter: [K(['A', 'D'], 'Spin the butter'), K(['Q', 'E'], 'Release to land it'), K(['Space'], 'Pop out (nollie)')],
+    air: [K(['A', 'D'], 'Spin'), K(['W', 'S'], 'Front / back flip'), K(['Q', 'E'], 'Cork / side flip'), ...['J', 'K', 'L', 'U', 'I', 'O'].map((key, i) => K([key], g[i], 'g' + (i + 1))), K(['Shift'], 'Tweak grab / shifty'), K(['2 keys'], 'Double grab')],
+    rail: [K(['A', 'D'], 'Balance'), K(['Q', 'E'], 'Nose / tail press'), K(['X'], 'Swap'), K(['Space'], 'Pop off'), K(['A', 'D'], '+ pop = 270 out')],
+  };
+  const always = [K(['C'], 'Camera'), K(['R'], 'Restart'), K(['Esc'], 'Pause'), K(['H'], 'Hide')];
+  const list = rows[ctx] || rows.ground;
+  return `<div class="ctx">${ctx === 'butter' ? 'Butter' : ctx === 'air' ? 'In the air' : ctx === 'rail' ? 'On the rail' : 'On the snow'}</div>${list.join('')}<i class="sep"></i>${always.join('')}`;
+}
+function updateGrabHint(ctx = 'ground') {
+  ctrlCtx = ctx;
+  const el = $('#grabHint');
+  el.innerHTML = ctrlBarHtml(ctx);
+  el.style.display = store.data.settings.hints ? '' : 'none';
+  const g = GRAB_NAMES[sport];
+  $$('[data-touch]').forEach((b) => { const k = b.dataset.touch; if (/^\d$/.test(k)) b.textContent = g[+k - 1]; });
 }
 function buildProgressMarks() {
   const m = $('#progMarks');
@@ -827,8 +899,15 @@ function updateHud() {
   hudSpeed.textContent = Math.round(player.speed * (mph ? 2.237 : 3.6));
   hudUnit.textContent = mph ? 'mph' : 'km/h';
   progDot.style.top = clamp(player.pos.z / park.length, 0, 1) * 100 + '%';
-  const g = player.grab;
-  $$('#grabHint span').forEach((s, i) => s.classList.toggle('on', i === g - 1));
+  const ctx = player.context === 'bail' ? ctrlCtx : player.context;
+  if (ctx !== ctrlCtx && store.data.settings.hints) updateGrabHint(ctx);
+  $$('#grabHint [data-k]').forEach((el) => el.classList.toggle('on', el.dataset.k === 'g' + player.grab || el.dataset.k === 'g' + player.grab2));
+  const bal = $('#balance');
+  if (player.mode === 'rail') {
+    bal.classList.add('show');
+    bal.querySelector('i').style.left = 50 + clamp(player.bal, -1, 1) * 46 + '%';
+    bal.classList.toggle('danger', Math.abs(player.bal) > 0.7);
+  } else bal.classList.remove('show');
 }
 
 // ------------------------------------------------------------------ camera
@@ -927,6 +1006,7 @@ function frame(now) {
   if (input.hit('Escape')) { if (state === 'play') pause(); else if (state === 'paused') resume(); }
   if (input.hit('KeyF') && state === 'gondola') startRun();
   if (input.hit('KeyR') && (state === 'play' || state === 'paused' || state === 'finishing')) { show(null); startRun(); }
+  if (input.hit('KeyH') && state === 'play') { store.data.settings.hints = !store.data.settings.hints; store.save(); ctrlCtx = ''; updateGrabHint(player.context); }
   if (input.hit('KeyC') && (state === 'play' || state === 'finishing')) { camMode = (camMode + 1) % 3; toast(['Chase cam', 'Far cam', 'Close cam'][camMode]); }
 
   const inp = input.read();
@@ -946,7 +1026,7 @@ function frame(now) {
         if (runTime >= recNext) {
           recNext += 1 / 30;
           const c = player.com, q = player.viewQuat;
-          recording.push([runTime, c.x, c.y, c.z, q.x, q.y, q.z, q.w, player.crouch, player.grab, player.mode === 'bail' ? 1 : 0, player.mode === 'air' ? 1 : 0, player.mode === 'air' ? player.spinRate || 0 : 0, player.mode === 'air' ? player.flipRate || 0 : 0]);
+          recording.push([runTime, c.x, c.y, c.z, q.x, q.y, q.z, q.w, player.crouch, player.grab, player.mode === 'bail' ? 1 : 0, player.mode === 'air' ? 1 : 0, player.mode === 'air' ? player.spinRate || 0 : 0, player.mode === 'air' ? player.flipRate || 0 : 0, player.tweak || 0, player.shifty || 0, player.grab2 || 0, player.mode === 'air' ? player.rollRate || 0 : 0]);
         }
       }
     }
@@ -957,7 +1037,8 @@ function frame(now) {
     const inAir = player.mode === 'air';
     riderModel.root.position.copy(player.com);
     riderModel.root.quaternion.copy(player.viewQuat);
-    riderModel.update({ crouch: player.crouch, grab: player.grab, bail: player.mode === 'bail', t: player.time, air: inAir, spin: inAir ? player.spinRate || 0 : 0, flip: inAir ? player.flipRate || 0 : 0 }, dt);
+    riderModel.update({ crouch: player.crouch, grab: player.grab, grab2: player.grab2, tweak: player.tweak, shifty: player.shifty, bail: player.mode === 'bail', t: player.time, air: inAir, spin: inAir ? player.spinRate || 0 : 0, flip: inAir ? player.flipRate || 0 : 0, roll: inAir ? player.rollRate || 0 : 0, skate: player.skating }, dt);
+    tracks.update(player, riderModel);
     trails.update(dt, store.data.settings.trails && inAir && player.airTime > 0.15, riderModel, 1);
 
     if (state === 'play' && ghostFrames) {
@@ -966,7 +1047,7 @@ function frame(now) {
         ghostModel.root.visible = true;
         ghostModel.root.position.copy(fr.pos);
         ghostModel.root.quaternion.copy(fr.quat);
-        ghostModel.update({ crouch: fr.crouch, grab: fr.grab, bail: fr.bail, t: runTime, air: fr.air, spin: fr.spin, flip: fr.flip }, dt);
+        ghostModel.update({ crouch: fr.crouch, grab: fr.grab, grab2: fr.grab2, tweak: fr.tweak, shifty: fr.shifty, bail: fr.bail, t: runTime, air: fr.air, spin: fr.spin, flip: fr.flip, roll: fr.roll }, dt);
         progGhost.style.top = clamp(fr.pos.z / park.length, 0, 1) * 100 + '%';
       } else ghostModel.root.visible = false;
     }
@@ -984,7 +1065,7 @@ function frame(now) {
     sampleFrames(replay.frames, replay.t, fr);
     riderModel.root.position.copy(fr.pos);
     riderModel.root.quaternion.copy(fr.quat);
-    riderModel.update({ crouch: fr.crouch, grab: fr.grab, bail: fr.bail, t: replay.t, air: fr.air, spin: fr.spin, flip: fr.flip }, dt);
+    riderModel.update({ crouch: fr.crouch, grab: fr.grab, grab2: fr.grab2, tweak: fr.tweak, shifty: fr.shifty, bail: fr.bail, t: replay.t, air: fr.air, spin: fr.spin, flip: fr.flip, roll: fr.roll }, dt);
     trails.update(dt, store.data.settings.trails && fr.air > 0.5, riderModel, 1);
     $('#rpScrub').value = Math.round((replay.t / replay.end) * 1000);
     if (replay.cam === 0) filmCamera(dt, fr.pos);

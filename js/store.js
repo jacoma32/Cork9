@@ -10,7 +10,7 @@ const DEF = {
   equip: { ...DEFAULT_EQUIP },
   settings: {
     sound: true, volume: 0.8, ghost: true, invertFlip: false, shadows: true, quality: 'high',
-    camera: 'normal', units: 'kmh', trails: true, hints: true, shake: true,
+    camera: 'normal', units: 'kmh', trails: true, hints: true, shake: true, assist: true, realisticAir: true,
   },
   boards: {},
   stats: { runs: 0, tricks: 0, airtime: 0, bestScore: 0 },

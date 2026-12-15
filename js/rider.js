@@ -317,7 +317,7 @@ export class RiderModel {
     const board = this.sport === 'board';
     const grab = pose.bail ? 0 : pose.grab | 0;
     const flipping = Math.abs(pose.flip || 0) > 1.5;
-    const tuck = grab ? 1 : flipping ? 0.85 : 0;
+    const tuck = grab ? 1 : flipping || Math.abs(pose.roll || 0) > 1.5 ? 0.85 : 0;
     P.crouch = lerp(P.crouch, Math.max(pose.crouch, tuck), k);
     P.air = lerp(P.air, pose.air ? 1 : 0, 1 - Math.exp(-8 * dt));
     P.twist = lerp(P.twist, -(pose.spin || 0) * 0.05, 1 - Math.exp(-6 * dt));
@@ -337,47 +337,82 @@ export class RiderModel {
     this.torso.rotation.z = board ? P.gw * (P.grab === 2 ? 0.35 : 0) : 0;
     this.torso.rotation.y = P.twist;
 
-    // gear tweaks for style
+    // gear tweaks for style (tweak = Shift held during a grab, shifty = Shift with no grab)
+    P.tw = lerp(P.tw || 0, pose.tweak || 0, 1 - Math.exp(-10 * dt));
+    P.sh = lerp(P.sh || 0, pose.shifty || 0, 1 - Math.exp(-10 * dt));
+    P.g2 = pose.grab2 | 0;
+    const T = 1 + P.tw * 0.9, gw = P.gw, G = P.grab;
+    const butter = pose.butter || 0;
     if (this.skis) {
-      const cross = P.gw * (P.grab === 1 ? 0.22 : 0);
-      this.skis[0].rotation.y = -cross; this.skis[1].rotation.y = cross;
-      const jap = P.gw * (P.grab === 3 ? 0.5 : 0);
-      this.skis[0].rotation.x = -jap; this.skis[0].rotation.z = jap * 0.4;
-      this.skis[1].rotation.x = P.gw * (P.grab === 2 ? -0.2 : 0);
+      const [L, R] = this.skis;
+      for (const s of this.skis) s.rotation.set(0, 0, 0);
+      if (G === 1) { L.rotation.y = -0.22 * gw * T; R.rotation.y = 0.22 * gw * T; }
+      if (G === 3) { L.rotation.x = -0.5 * gw * T; L.rotation.z = 0.25 * gw * T; R.rotation.x = -0.25 * gw * T; }
+      if (G === 2) R.rotation.x = -0.2 * gw * T;
+      if (G === 4) { R.rotation.x = 0.35 * gw * T; L.rotation.x = 0.2 * gw * T; }
+      if (G === 5) { L.rotation.x = 0.55 * gw * T; R.rotation.x = 0.6 * gw * T; }
+      if (G === 6) { L.rotation.x = -0.3 * gw * T; R.rotation.x = -0.3 * gw * T; }
+      this.gear.rotation.set(butter * 0.0, P.sh * 0.9, 0);
     } else if (this.board) {
-      const method = P.gw * (P.grab === 3 ? 1 : 0);
-      this.gear.rotation.z = method * 0.65;
-      this.gear.position.x = method * 0.12;
-      this.gear.position.y = method * 0.18;
-      this.gear.rotation.x = P.gw * (P.grab === 1 ? 0.15 : 0);
+      this.gear.rotation.set(0, P.sh * 0.95, 0);
+      this.gear.position.set(0, 0, 0);
+      if (G === 3) { this.gear.rotation.z = 0.65 * gw * T; this.gear.position.x = 0.12 * gw; this.gear.position.y = 0.18 * gw; }
+      if (G === 1) this.gear.rotation.x = 0.15 * gw * T;
+      if (G === 4) this.gear.rotation.x = -0.35 * gw * T;
+      if (G === 5) this.gear.rotation.x = 0.35 * gw * T;
+      if (G === 6) { this.gear.rotation.z = -0.4 * gw * T; this.gear.position.y = 0.1 * gw; }
     }
+    this.figure.rotation.x = 0;
+    this.torso.rotation.y += P.sh * -0.5;
 
     // arms: rest pose, then reach for the grab with IK
     this.arms.forEach((A) => {
       let tx, tz, te;
       if (pose.bail) { tx = Math.sin(pose.t * 11 + A.s) * 1.3 - 1; tz = A.s * (0.6 + Math.sin(pose.t * 9) * 0.5); te = -0.6; }
       else if (board) { tx = -0.3; tz = A.s * (0.85 - P.air * 0.3); te = -0.35; }
+      else if (pose.skate) { tx = -0.2 + Math.sin(pose.t * 6 + A.s * 1.5) * 0.7; tz = A.s * 0.2; te = -0.5; }
       else { tx = -0.45 + P.air * -0.2; tz = A.s * (0.25 - Math.min(0.15, Math.abs(P.twist))); te = -0.6; }
       const e = new THREE.Euler(lerp(A.sh.rotation.x, tx, k), 0, lerp(A.sh.rotation.z, tz, k));
       A.sh.quaternion.setFromEuler(e);
       A.el.rotation.set(lerp(A.el.rotation.x, te, k), 0, 0);
     });
-    if (P.gw > 0.02 && !pose.bail) {
-      const g = P.grab;
-      let arm, target;
-      if (this.skis) {
-        const L = this.skis[0], R = this.skis[1];
-        if (g === 1) { arm = this.arms[1]; target = L.localToWorld(_v.set(0.05, 0.05, 0.22)); }
-        else if (g === 2) { arm = this.arms[1]; target = R.localToWorld(_v.set(-0.06, 0.04, 0.0)); }
-        else { arm = this.arms[1]; target = L.localToWorld(_v.set(0.02, 0.05, 0.35)); }
-      } else {
-        const B = this.board;
-        if (g === 1) { arm = this.arms[1]; target = B.localToWorld(_v.set(-0.13, 0.05, -0.02)); }
-        else if (g === 2) { arm = this.arms[0]; target = B.localToWorld(_v.set(0.13, 0.05, 0.05)); }
-        else { arm = this.arms[0]; target = B.localToWorld(_v.set(0.13, 0.05, -0.05)); }
-      }
+    if (gw > 0.02 && !pose.bail) {
+      const reaches = [];
+      const grabTarget = (g, second) => {
+        if (this.skis) {
+          const [L, R] = this.skis;
+          const free = second ? this.arms[0] : this.arms[1];
+          switch (g) {
+            case 1: return [this.arms[1], L.localToWorld(_v.set(0.05, 0.05, 0.22)).clone()];
+            case 2: return [this.arms[1], R.localToWorld(_v.set(-0.06, 0.04, 0.0)).clone()];
+            case 3: return [this.arms[1], L.localToWorld(_v.set(0.02, 0.05, 0.35)).clone()];
+            case 4: return [second ? this.arms[0] : this.arms[1], (second ? L : R).localToWorld(_v.set(0, 0.05, -0.48)).clone()];
+            case 5: return [this.arms[1], R.localToWorld(_v.set(0, 0.06, -0.72)).clone()];
+            case 6: return [free, (second ? L : R).localToWorld(_v.set(0, 0.06, 0.42)).clone()];
+          }
+        } else {
+          const B = this.board;
+          switch (g) {
+            case 1: return [this.arms[1], B.localToWorld(_v.set(-0.13, 0.05, -0.02)).clone()];
+            case 2: return [this.arms[0], B.localToWorld(_v.set(0.13, 0.05, 0.05)).clone()];
+            case 3: return [this.arms[0], B.localToWorld(_v.set(0.13, 0.05, -0.05)).clone()];
+            case 4: return [this.arms[0], B.localToWorld(_v.set(0, 0.06, 0.6)).clone()];
+            case 5: return [this.arms[1], B.localToWorld(_v.set(0, 0.06, -0.6)).clone()];
+            case 6: return [this.arms[1], B.localToWorld(_v.set(0.13, 0.05, -0.08)).clone()];
+          }
+        }
+        return null;
+      };
       this.root.updateMatrixWorld(true);
-      this._reach(arm, target.clone(), P.gw);
+      const a = grabTarget(G, false);
+      if (a) reaches.push(a);
+      if (G === 6 && this.skis) reaches.push(grabTarget(6, true));
+      if (P.g2 && P.g2 !== G) {
+        const b = grabTarget(P.g2, true);
+        if (b && (!a || b[0] !== a[0])) reaches.push(b);
+        else if (b) { const other = b[0] === this.arms[0] ? this.arms[1] : this.arms[0]; reaches.push([other, b[1]]); }
+      }
+      for (const [arm, target] of reaches) this._reach(arm, target, gw);
     }
   }
 }

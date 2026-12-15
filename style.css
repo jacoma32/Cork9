@@ -349,3 +349,21 @@ form[hidden] { display: none !important; }
 .park > * { flex-shrink: 0; }
 #parks { padding-top: max(70px, env(safe-area-inset-top)); }
 #topbar { z-index: 20; }
+
+/* ================= v3: control bar, balance meter ================= */
+.grabs { right: 90px; gap: 6px 14px; align-items: center; max-width: calc(100% - 120px); }
+.grabs span { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.grabs span.on { color: var(--gold); }
+.grabs span.on kbd { background: var(--gold); color: var(--ink); border-color: var(--gold); }
+.grabs .ctx { font: italic 800 0.95rem var(--display); text-transform: uppercase; letter-spacing: 0.08em; color: var(--ice); margin-right: 4px; }
+.grabs .sep { width: 1px; height: 16px; background: rgba(255,255,255,0.3); }
+.grabs kbd { font-size: 0.72rem; padding: 0.05em 0.4em; }
+#balance { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); width: 260px; text-align: center; display: none; }
+#balance.show { display: block; }
+#balance span { font: italic 800 0.95rem var(--display); text-transform: uppercase; letter-spacing: 0.1em; text-shadow: 0 1px 6px rgba(0,0,0,0.6); }
+#balance b { position: relative; display: block; height: 12px; margin-top: 4px; border-radius: 8px; background: linear-gradient(90deg, #ff5a5a, #ffcf4a 25%, #5ee08a 42%, #5ee08a 58%, #ffcf4a 75%, #ff5a5a); box-shadow: 0 2px 10px rgba(0,0,0,0.4); }
+#balance i { position: absolute; top: -5px; width: 6px; height: 22px; margin-left: -3px; border-radius: 3px; background: #fff; box-shadow: 0 0 8px rgba(0,0,0,0.6); left: 50%; }
+#balance.danger b { animation: blink 0.4s infinite; }
+.tbtns { grid-template-columns: repeat(3, 50px); grid-template-rows: 40px 50px 50px 74px; gap: 8px; }
+.tb.s { border-radius: 12px; font-size: 0.8rem; background: rgba(94, 224, 255, 0.25); }
+.tb.g { font-size: 0.68rem; }

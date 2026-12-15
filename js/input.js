@@ -1,16 +1,18 @@
 // Keyboard, gamepad and touch input, merged into one state object.
-const PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
+const GRAB_KEYS = [['KeyJ', 'Digit1'], ['KeyK', 'Digit2'], ['KeyL', 'Digit3'], ['KeyU', 'Digit4'], ['KeyI', 'Digit5'], ['KeyO', 'Digit6']];
 
 export class Input {
   constructor() {
     this.down = new Set();
     this.pressed = new Set();
-    this.touch = { steer: 0, vert: 0, jump: false, grab: 0 };
+    this.touch = { steer: 0, vert: 0, jump: false, grab: 0, roll: 0, mod: false };
     this.prevJump = false;
+    this.prevSwap = false;
     this.prevPad = {};
     this.padPressed = new Set();
     addEventListener('keydown', (e) => {
-      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
       if (PREVENT.has(e.code)) e.preventDefault();
       if (!this.down.has(e.code)) this.pressed.add(e.code);
       this.down.add(e.code);
@@ -25,14 +27,20 @@ export class Input {
   read() {
     let steer = (this.any('KeyA', 'ArrowLeft') ? 1 : 0) - (this.any('KeyD', 'ArrowRight') ? 1 : 0);
     let vert = (this.any('KeyW', 'ArrowUp') ? 1 : 0) - (this.any('KeyS', 'ArrowDown') ? 1 : 0);
+    let roll = (this.any('KeyE') ? 1 : 0) - (this.any('KeyQ') ? 1 : 0);
     let jump = this.any('Space');
-    let grab = this.any('KeyJ', 'Digit1') ? 1 : this.any('KeyK', 'Digit2') ? 2 : this.any('KeyL', 'Digit3') ? 3 : 0;
+    let mod = this.any('ShiftLeft', 'ShiftRight');
+    let swap = this.any('KeyX');
+    const held = [];
+    GRAB_KEYS.forEach((keys, i) => { if (this.any(...keys)) held.push(i + 1); });
 
     const t = this.touch;
     if (Math.abs(t.steer) > 0.2) steer = Math.max(-1, Math.min(1, t.steer * 1.25));
     if (Math.abs(t.vert) > 0.2) vert = t.vert;
+    if (t.roll) roll = t.roll;
     jump = jump || t.jump;
-    grab = grab || t.grab;
+    mod = mod || t.mod;
+    if (t.grab && !held.includes(t.grab)) held.push(t.grab);
 
     this.padPressed.clear();
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -41,30 +49,37 @@ export class Input {
       const ax = gp.axes, b = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
       if (Math.abs(ax[0]) > 0.22) steer = -ax[0];
       if (Math.abs(ax[1]) > 0.35) vert = -ax[1];
-      if (b(12)) vert = 1; if (b(13)) vert = -1; if (b(14)) steer = 1; if (b(15)) steer = -1;
+      if (ax.length > 2 && Math.abs(ax[2]) > 0.4) roll = Math.sign(ax[2]);
       if (b(7)) vert = Math.max(vert, 0.6);
       if (b(6)) vert = Math.min(vert, -0.6);
       jump = jump || b(0);
-      grab = grab || (b(2) ? 1 : b(3) ? 2 : b(1) ? 3 : 0);
-      for (const [i, code] of [[9, 'Escape'], [8, 'KeyR'], [5, 'KeyC'], [4, 'KeyF']]) {
+      mod = mod || b(4);
+      swap = swap || b(5);
+      for (const [btn, g] of [[2, 1], [3, 2], [1, 3], [14, 4], [13, 5], [15, 6]]) if (b(btn) && !held.includes(g)) held.push(g);
+      for (const [i, code] of [[9, 'Escape'], [8, 'KeyC'], [12, 'KeyF'], [10, 'KeyR']]) {
         if (b(i) && !this.prevPad[i]) this.padPressed.add(code);
         this.prevPad[i] = b(i);
       }
-      if (b(0) && !this.prevPad.a) this.padPressed.add('PadA');
-      this.prevPad.a = b(0);
       break;
     }
 
     const jumpPressed = jump && !this.prevJump;
     this.prevJump = jump;
+    const swapPressed = swap && !this.prevSwap;
+    this.prevSwap = swap;
     return {
       steer: Math.max(-1, Math.min(1, steer)),
       flip: vert > 0.5 ? 1 : vert < -0.5 ? -1 : 0,
       tuck: vert > 0.3,
       brake: vert < -0.3,
+      roll,
+      skid: mod,
+      tweak: mod,
       jump,
       jumpPressed,
-      grab,
+      swapPressed,
+      grab: held[0] || 0,
+      grab2: held[1] || 0,
     };
   }
 
@@ -103,8 +118,21 @@ export class Input {
     stick.addEventListener('pointercancel', end);
     document.querySelectorAll('[data-touch]').forEach((b) => {
       const k = b.dataset.touch;
-      const on = (e) => { e.preventDefault(); b.classList.add('on'); if (k === 'pop') this.touch.jump = true; else this.touch.grab = +k; };
-      const off = () => { b.classList.remove('on'); if (k === 'pop') this.touch.jump = false; else if (this.touch.grab === +k) this.touch.grab = 0; };
+      const on = (e) => {
+        e.preventDefault(); b.classList.add('on');
+        if (k === 'pop') this.touch.jump = true;
+        else if (k === 'mod') this.touch.mod = true;
+        else if (k === 'q') this.touch.roll = -1;
+        else if (k === 'e') this.touch.roll = 1;
+        else this.touch.grab = +k;
+      };
+      const off = () => {
+        b.classList.remove('on');
+        if (k === 'pop') this.touch.jump = false;
+        else if (k === 'mod') this.touch.mod = false;
+        else if (k === 'q' || k === 'e') this.touch.roll = 0;
+        else if (this.touch.grab === +k) this.touch.grab = 0;
+      };
       b.addEventListener('pointerdown', on);
       b.addEventListener('pointerup', off);
       b.addEventListener('pointercancel', off);
