@@ -16,6 +16,7 @@ export class Player {
     this.sport = sport;
     this.ev = ev;
     this.settings = { invertFlip: false };
+    this.gear = { speed: 0, pop: 0, spin: 0, flip: 0, stability: 0, grind: 0 };
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
     this.n = new THREE.Vector3(0, 1, 0);
@@ -50,7 +51,7 @@ export class Player {
     this.vel.set(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(speed);
     this.mode = 'ground';
     this.charge = 0; this.crouch = 0.2; this.absorb = 0; this.lean = 0; this.grab = 0;
-    this.railCooldown = 0; this.safeTimer = 0; this.airTime = 0; this.spraying = 0;
+    this.railCooldown = 0; this.safeTimer = 0; this.airTime = 0; this.spraying = 0; this.spinRate = 0; this.flipRate = 0;
     this.world.normal(x, z, this.n);
     this.upOff.copy(this.n);
     this._groundQuat(this.n);
@@ -139,7 +140,7 @@ export class Player {
       const keep = Math.max(0, speed - Math.abs(lost) * 0.4);
       vf = (vf >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, keep * keep - vs * vs));
     }
-    const cd = tuck ? 0.0029 : 0.0045;
+    const cd = (tuck ? 0.0029 : 0.0045) * (1 - 0.25 * this.gear.speed / 100);
     const decel = cd * speed * speed + 0.022 * G * n.y + brake * 8 + (fin ? 3 : 0);
     vf = Math.sign(vf) * Math.max(0, Math.abs(vf) - decel * dt);
     v.copy(_f).multiplyScalar(vf).addScaledVector(_s, vs);
@@ -150,7 +151,7 @@ export class Player {
     else if (this.charge > 0) {
       const c = this.charge;
       this.charge = 0;
-      v.addScaledVector(n, 3.0 + 3.2 * c);
+      v.addScaledVector(n, (3.0 + 3.2 * c) * (1 + 0.35 * this.gear.pop / 100));
       this._takeoff('pop');
       p.addScaledVector(v, dt);
       return;
@@ -206,7 +207,7 @@ export class Player {
     this.stats.airtime += dt;
     // late pop off a lip
     if (this.charge > 0 && !inp.jump) {
-      if (this.airTime < 0.2 && this.takeoffType === 'lip') v.y += 1.4 + 2.2 * this.charge;
+      if (this.airTime < 0.2 && this.takeoffType === 'lip') v.y += (1.4 + 2.2 * this.charge) * (1 + 0.35 * this.gear.pop / 100);
       this.charge = 0;
     }
 
@@ -219,7 +220,8 @@ export class Player {
     if (this.flipLock) { if (!inp.flip) this.flipLock = false; flipIn = 0; }
     const grabbing = inp.grab > 0;
     if (grabbing) { this.grab = inp.grab; this.grabTimes[inp.grab - 1] += dt; } else this.grab = 0;
-    const spinMax = grabbing ? 5.6 : 7.2, flipMax = grabbing ? 4.6 : 5.8;
+    const gs = 1 + 0.3 * this.gear.spin / 100, gf = 1 + 0.3 * this.gear.flip / 100;
+    const spinMax = (grabbing ? 5.6 : 7.2) * gs, flipMax = (grabbing ? 4.6 : 5.8) * gf;
     let target;
     if (inp.steer) target = clamp(inp.steer, -1, 1) * spinMax;
     else {
@@ -274,10 +276,11 @@ export class Player {
     if (fl < 1e-3) align = 0;
     else { fwd.divideScalar(fl); if (vt > 1.5) align = Math.abs(fwd.dot(v) / vt); }
     this.charge = 0;
-    if (impact > 19) { this.bail('Flat landing'); return; }
+    const st = this.gear.stability / 100;
+    if (impact > 19 + 8 * st) { this.bail('Flat landing'); return; }
     let quality;
-    if (upDot > 0.8 && align > 0.86) quality = 'clean';
-    else if (upDot > 0.5 && align > 0.55) quality = 'sketchy';
+    if (upDot > 0.8 - 0.12 * st && align > 0.86 - 0.14 * st) quality = 'clean';
+    else if (upDot > 0.5 - 0.15 * st && align > 0.55 - 0.15 * st) quality = 'sketchy';
     else { this.bail(upDot <= 0.5 ? (Math.abs(this.flipAccum) > 1 ? 'Under-rotated' : 'Landed off balance') : 'Caught an edge'); return; }
     if (vt > 1.5) {
       const back = fwd.dot(v) < 0;
@@ -358,7 +361,7 @@ export class Player {
 
   _rail(dt, inp) {
     const r = this.rail, dir = this.railDir, p = this.pos;
-    this.railSpeed += (-G * dir.y - 0.05 * G - 0.002 * this.railSpeed * this.railSpeed) * dt;
+    this.railSpeed += (-G * dir.y - 0.05 * G * (1 - 0.6 * this.gear.grind / 100) - 0.002 * this.railSpeed * this.railSpeed) * dt;
     if (this.railSpeed < 0.8) { this._leaveRail(false); return; }
     const ds = this.railSpeed * dt;
     p.z += dir.z * ds;
@@ -384,7 +387,7 @@ export class Player {
     let name = board ? (this.railSideways ? 'Boardslide' : '50-50') : this.railSideways ? 'Rail Slide' : 'Straight Slide';
     if (this.railSwitch) name = 'Switch ' + name;
     if (this.rail.kind === 'box') name += ' (Box)';
-    const pts = Math.round(((120 + d * 45) * (this.railSideways ? 1.25 : 1)) / 5) * 5;
+    const pts = Math.round(((120 + d * 45) * (this.railSideways ? 1.25 : 1) * (1 + 0.5 * this.gear.grind / 100)) / 5) * 5;
     this.stats.rails++;
     this.stats.railDist += d;
     this._addTrick(name, pts, 'clean');

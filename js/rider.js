@@ -1,34 +1,158 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export const PALETTE = {
-  jacket: ['#ff5a36', '#2f7bff', '#19c39a', '#f4c430', '#a855f7', '#111827', '#f1f5f9', '#ff3d8b', '#7dd3fc', '#84cc16'],
-  pants: ['#1f2937', '#334155', '#e5e7eb', '#2563eb', '#7c2d12', '#14532d', '#f97316', '#6b21a8', '#a3a380', '#0f766e'],
-  helmet: ['#f8fafc', '#0f172a', '#ef4444', '#22d3ee', '#facc15', '#16a34a', '#f472b6', '#64748b'],
+  jacket: ['#ff5a36', '#2f7bff', '#19c39a', '#f4c430', '#a855f7', '#111827', '#f1f5f9', '#ff3d8b', '#7dd3fc', '#84cc16', '#dc2626', '#f59e0b'],
+  trim: ['#1f2937', '#f8fafc', '#f97316', '#22d3ee', '#facc15', '#ec4899', '#111827', '#16a34a'],
+  pants: ['#1f2937', '#334155', '#e5e7eb', '#2563eb', '#7c2d12', '#14532d', '#f97316', '#6b21a8', '#a3a380', '#0f766e', '#57534e', '#1e3a8a'],
+  helmet: ['#f8fafc', '#0f172a', '#ef4444', '#22d3ee', '#facc15', '#16a34a', '#f472b6', '#64748b', '#f97316'],
   lens: ['#ff8a00', '#38bdf8', '#e879f9', '#a3e635', '#fbbf24', '#0f172a', '#f43f5e'],
-  gear: ['#ff5a36', '#0ea5e9', '#f8fafc', '#111827', '#22c55e', '#eab308', '#ec4899', '#8b5cf6'],
+  gloves: ['#14171c', '#f8fafc', '#ef4444', '#facc15', '#2563eb', '#7c2d12'],
+  skin: ['#f3d2b8', '#e2ae8c', '#c98d66', '#a26a45', '#7a4b2e', '#4f301d'],
 };
-export const LOOK_LABELS = { jacket: 'Jacket', pants: 'Pants', helmet: 'Helmet', lens: 'Goggles', gear: 'Skis / Board' };
-export const DEFAULT_LOOK = { jacket: '#ff5a36', pants: '#1f2937', helmet: '#f8fafc', lens: '#ff8a00', gear: '#0ea5e9' };
+export const LOOK_LABELS = { jacket: 'Jacket', trim: 'Jacket trim', pants: 'Pants', helmet: 'Helmet', lens: 'Goggle lens', gloves: 'Gloves', skin: 'Skin tone' };
+export const DEFAULT_LOOK = { jacket: '#ff5a36', trim: '#1f2937', pants: '#1f2937', helmet: '#f8fafc', lens: '#ff8a00', gloves: '#14171c', skin: '#e2ae8c' };
+const DEFAULT_GEAR = { top: '#3b82f6', top2: '#1e3a8a', pattern: 'stripe', label: 'CORK9' };
 
 const lerp = (a, b, k) => a + (b - a) * k;
+const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+// ---------------------------------------------------------------- gear graphics
+const texCache = new Map();
+export function topsheetTexture(d, board = false) {
+  const key = JSON.stringify(d) + board;
+  if (texCache.has(key)) return texCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = board ? 128 : 64;
+  const g = c.getContext('2d'), W = c.width, H = c.height;
+  g.fillStyle = d.top; g.fillRect(0, 0, W, H);
+  g.fillStyle = d.top2;
+  if (d.pattern === 'stripe') { for (let x = 40; x < W; x += 90) g.fillRect(x, 0, 18, H); }
+  else if (d.pattern === 'split') { g.fillRect(W / 2, 0, W / 2, H); }
+  else if (d.pattern === 'chevron') { for (let x = -H; x < W; x += 70) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 26, 0); g.lineTo(x + 26 + H / 2, H / 2); g.lineTo(x + 26, H); g.lineTo(x, H); g.lineTo(x + H / 2, H / 2); g.fill(); } }
+  else if (d.pattern === 'dots') { for (let x = 16; x < W; x += 34) for (let y = 10; y < H; y += 22) { g.beginPath(); g.arc(x + ((y / 22) % 2) * 17, y, 6, 0, 7); g.fill(); } }
+  else if (d.pattern === 'fade') { const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, d.top); gr.addColorStop(1, d.top2); g.fillStyle = gr; g.fillRect(0, 0, W, H); }
+  g.save();
+  g.translate(W * 0.5, H / 2);
+  g.fillStyle = 'rgba(255,255,255,0.92)';
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3;
+  g.font = `italic 900 ${Math.round(H * (board ? 0.42 : 0.62))}px "Barlow Condensed", Impact, sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.strokeText(d.label || '', 0, 2); g.fillText(d.label || '', 0, 2);
+  g.restore();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  texCache.set(key, t);
+  return t;
+}
+
+// a ski or snowboard plank: top sheet (textured), base and edges, with sidecut and turned-up tips
+function plankGeometry(L, widthFn, rockerFn, T = 0.022, segs = 40) {
+  const pos = [], uv = [], topIdx = [], restIdx = [];
+  const ring = (s, top) => {
+    const z = (s - 0.5) * L, y = rockerFn(s) - (top ? 0 : T), w = widthFn(s) / 2;
+    return [[-w, y, z], [w, y, z]];
+  };
+  // top
+  for (let i = 0; i <= segs; i++) { const s = i / segs; for (const [k, p] of ring(s, true).entries()) { pos.push(...p); uv.push(s, k); } }
+  for (let i = 0; i < segs; i++) { const a = i * 2; topIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  const nb = pos.length / 3;
+  for (let i = 0; i <= segs; i++) { const s = i / segs; for (const p of ring(s, false)) { pos.push(...p); uv.push(0, 0); } }
+  for (let i = 0; i < segs; i++) { const a = nb + i * 2; restIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  // edges
+  for (let side = 0; side < 2; side++) for (let i = 0; i < segs; i++) {
+    const t0 = i * 2 + side, t1 = (i + 1) * 2 + side, b0 = nb + i * 2 + side, b1 = nb + (i + 1) * 2 + side;
+    if (side === 0) restIdx.push(t0, b0, t1, t1, b0, b1); else restIdx.push(t0, t1, b0, t1, b1, b0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex([...topIdx, ...restIdx]);
+  g.addGroup(0, topIdx.length, 0);
+  g.addGroup(topIdx.length, restIdx.length, 1);
+  g.computeVertexNormals();
+  return g;
+}
+
+const skiWidth = (s) => {
+  const sidecut = 0.098 - 0.014 * Math.sin(Math.PI * s);
+  const tipRound = s > 0.94 ? Math.sqrt(Math.max(0.05, 1 - ((s - 0.94) / 0.06) ** 2)) : s < 0.06 ? Math.sqrt(Math.max(0.05, 1 - ((0.06 - s) / 0.06) ** 2)) : 1;
+  return sidecut * tipRound;
+};
+const skiRocker = (s) => (s > 0.86 ? 0.16 * smooth((s - 0.86) / 0.14) ** 1.4 : s < 0.12 ? 0.11 * smooth((0.12 - s) / 0.12) ** 1.4 : 0);
+const boardWidth = (s) => {
+  const base = 0.27 - 0.012 * Math.sin(Math.PI * s);
+  const e = Math.abs(s - 0.5) * 2;
+  return e > 0.86 ? base * Math.sqrt(Math.max(0.12, 1 - ((e - 0.86) / 0.14) ** 2)) : base;
+};
+const boardRocker = (s) => { const e = Math.abs(s - 0.5) * 2; return e > 0.78 ? 0.09 * smooth((e - 0.78) / 0.22) ** 1.3 : 0; };
+
+export function buildSkiPair(design, mats) {
+  const tex = topsheetTexture(design);
+  const top = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.32, metalness: 0.1 });
+  const base = mats ? mats.base : new THREE.MeshStandardMaterial({ color: '#15181d', roughness: 0.5 });
+  const geo = plankGeometry(1.72, skiWidth, skiRocker, 0.022);
+  const skis = [];
+  for (const s of [1, -1]) {
+    const g = new THREE.Group();
+    g.position.set(s * 0.12, 0.022, 0.05);
+    const m = new THREE.Mesh(geo, [top, base]); m.castShadow = true;
+    const toe = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.06, 0.12, 2, 0.02), base); toe.position.set(0, 0.04, 0.2);
+    const heel = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.08, 0.12, 2, 0.02), base); heel.position.set(0, 0.05, -0.16);
+    g.add(m, toe, heel);
+    g.userData.side = s;
+    skis.push(g);
+  }
+  return skis;
+}
+
+export function buildBoard(design, mats) {
+  const tex = topsheetTexture(design, true);
+  const top = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.32, metalness: 0.1 });
+  const base = mats ? mats.base : new THREE.MeshStandardMaterial({ color: '#15181d', roughness: 0.5 });
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(plankGeometry(1.5, boardWidth, boardRocker, 0.024), [top, base]);
+  m.castShadow = true;
+  m.position.y = 0.024;
+  g.add(m);
+  for (const s of [1, -1]) {
+    const b = new THREE.Group();
+    b.position.set(0, 0.03, s * 0.25);
+    b.rotation.y = s * 0.22;
+    const plate = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.03, 0.15, 2, 0.01), base);
+    const high = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.18, 12, 1, true, Math.PI * 0.5, Math.PI), base);
+    high.position.set(0.04, 0.1, 0); high.rotation.z = 0.25;
+    const strap = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.05, 0.17, 2, 0.015), new THREE.MeshStandardMaterial({ color: design.top2, roughness: 0.6 }));
+    strap.position.set(-0.05, 0.11, 0);
+    b.add(plate, high, strap);
+    g.add(b);
+  }
+  return g;
+}
+
+// ---------------------------------------------------------------- rider
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _x = new THREE.Vector3(), _m = new THREE.Matrix4();
 
 export class RiderModel {
-  constructor(look, sport, { ghost = false } = {}) {
+  constructor(look, sport, { ghost = false, gear = DEFAULT_GEAR } = {}) {
     this.ghost = ghost;
     this.root = new THREE.Group();
     this.body = new THREE.Group();
     this.body.position.y = -0.95;
     this.root.add(this.body);
-    const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, ...o });
+    const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, ...o });
     this.mats = {
-      jacket: std(look.jacket), pants: std(look.pants), helmet: std(look.helmet, { roughness: 0.35 }),
-      lens: std(look.lens, { roughness: 0.12, metalness: 0.65 }), gear: std(look.gear, { roughness: 0.4 }),
-      skin: std('#e2ae8c'), glove: std('#14171c'), boot: std('#262a31'), pole: std('#c6ccd4', { metalness: 0.7, roughness: 0.3 }),
-      base: std('#15181d', { roughness: 0.5 }),
+      jacket: std(look.jacket, { roughness: 0.62 }), trim: std(look.trim || '#1f2937', { roughness: 0.55 }),
+      pants: std(look.pants, { roughness: 0.85 }), helmet: std(look.helmet, { roughness: 0.28, metalness: 0.05 }),
+      lens: std(look.lens, { roughness: 0.06, metalness: 0.9, emissive: look.lens, emissiveIntensity: 0.18 }),
+      gloves: std(look.gloves || '#14171c'), skin: std(look.skin || '#e2ae8c', { roughness: 0.65 }),
+      boot: std('#22262d', { roughness: 0.45 }), pole: std('#c6ccd4', { metalness: 0.75, roughness: 0.28 }),
+      base: std('#15181d', { roughness: 0.5 }), frame: std('#111318', { roughness: 0.5 }),
     };
     if (ghost) {
       for (const m of Object.values(this.mats)) {
-        m.transparent = true; m.opacity = 0.34; m.depthWrite = false;
+        m.transparent = true; m.opacity = 0.32; m.depthWrite = false;
         m.color.lerp(new THREE.Color('#bfe9ff'), 0.55);
         m.emissive = new THREE.Color('#2b7fb5'); m.emissiveIntensity = 0.6;
       }
@@ -38,144 +162,222 @@ export class RiderModel {
     this._buildFigure();
     this.gear = new THREE.Group();
     this.body.add(this.gear);
-    this.p = { crouch: 0.2, grab: 0, bail: 0, t: 0 };
-    this.setSport(sport);
+    this.p = { crouch: 0.2, air: 0, twist: 0, grab: 0, gw: 0 };
+    this.design = gear;
+    this.setSport(sport, gear);
   }
 
-  _box(w, h, d, mat) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  _mesh(geo, mat) {
+    const m = new THREE.Mesh(geo, mat);
     m.castShadow = !this.ghost;
     return m;
   }
 
   _buildFigure() {
-    const M = this.mats, F = this.figure;
+    const M = this.mats, F = this.figure, cap = (r, l, s = 10) => new THREE.CapsuleGeometry(r, l, 4, s);
     this.hips = new THREE.Group();
     F.add(this.hips);
-    const pelvis = this._box(0.36, 0.16, 0.22, M.pants);
+    const pelvis = this._mesh(cap(0.14, 0.12), M.pants);
+    pelvis.rotation.z = Math.PI / 2; pelvis.scale.set(1, 1, 0.85);
     this.hips.add(pelvis);
     this.legs = [];
     for (const s of [1, -1]) {
       const thigh = new THREE.Group();
-      thigh.position.set(s * 0.11, 0, 0);
+      thigh.position.set(s * 0.1, -0.02, 0);
       this.hips.add(thigh);
-      const tm = this._box(0.16, 0.46, 0.17, M.pants); tm.position.y = -0.23; thigh.add(tm);
-      const knee = new THREE.Group(); knee.position.y = -0.46; thigh.add(knee);
-      const sm = this._box(0.15, 0.44, 0.16, M.pants); sm.position.y = -0.22; knee.add(sm);
-      const ankle = new THREE.Group(); ankle.position.y = -0.44; knee.add(ankle);
-      const bt = this._box(0.17, 0.17, 0.3, M.boot); bt.position.set(0, 0.03, 0.03); ankle.add(bt);
+      const tm = this._mesh(cap(0.098, 0.28), M.pants); tm.position.y = -0.22; thigh.add(tm);
+      const knee = new THREE.Group(); knee.position.y = -0.45; thigh.add(knee);
+      const kp = this._mesh(new THREE.SphereGeometry(0.095, 10, 8), M.pants); knee.add(kp);
+      const sm = this._mesh(cap(0.088, 0.26), M.pants); sm.position.y = -0.2; knee.add(sm);
+      const cuff = this._mesh(new THREE.CylinderGeometry(0.1, 0.112, 0.12, 12), M.pants); cuff.position.y = -0.36; knee.add(cuff);
+      const ankle = new THREE.Group(); ankle.position.y = -0.43; knee.add(ankle);
+      const bt = this._mesh(new RoundedBoxGeometry(0.15, 0.17, 0.31, 3, 0.04), M.boot); bt.position.set(0, 0.04, 0.035); ankle.add(bt);
+      for (const by of [0.06, 0.12]) { const bk = this._mesh(new THREE.BoxGeometry(0.16, 0.018, 0.04), M.pole); bk.position.set(0, by, 0.1); ankle.add(bk); }
       this.legs.push({ thigh, knee, ankle, s });
     }
     this.torso = new THREE.Group();
-    this.torso.position.y = 0.04;
+    this.torso.position.y = 0.05;
     this.hips.add(this.torso);
-    const chest = this._box(0.42, 0.56, 0.27, M.jacket); chest.position.y = 0.3; this.torso.add(chest);
-    const collar = this._box(0.3, 0.1, 0.24, M.jacket); collar.position.y = 0.62; this.torso.add(collar);
-    const pack = this._box(0.3, 0.34, 0.1, M.base); pack.position.set(0, 0.32, -0.18); this.torso.add(pack);
-    this.head = new THREE.Group(); this.head.position.y = 0.76; this.torso.add(this.head);
-    const face = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), M.skin); face.castShadow = !this.ghost; this.head.add(face);
-    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), M.helmet);
-    helm.position.y = 0.015; helm.castShadow = !this.ghost; this.head.add(helm);
-    const strap = this._box(0.29, 0.05, 0.24, M.base); strap.position.set(0, 0.015, -0.01); this.head.add(strap);
-    const gog = this._box(0.25, 0.08, 0.07, M.lens); gog.position.set(0, 0.02, 0.12); this.head.add(gog);
+    const chest = this._mesh(cap(0.2, 0.26, 14), M.jacket); chest.position.y = 0.3; chest.scale.set(1.08, 1, 0.78); this.torso.add(chest);
+    const hem = this._mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.07, 14), M.trim); hem.position.y = 0.06; hem.scale.z = 0.8; this.torso.add(hem);
+    const zip = this._mesh(new THREE.BoxGeometry(0.02, 0.42, 0.012), M.trim); zip.position.set(0, 0.32, 0.158); this.torso.add(zip);
+    for (const s of [1, -1]) {
+      const yoke = this._mesh(new RoundedBoxGeometry(0.15, 0.06, 0.24, 2, 0.02), M.trim); yoke.position.set(s * 0.13, 0.52, 0); yoke.rotation.z = s * -0.25; this.torso.add(yoke);
+    }
+    const pack = this._mesh(new RoundedBoxGeometry(0.27, 0.34, 0.11, 3, 0.04), M.frame); pack.position.set(0, 0.32, -0.17); this.torso.add(pack);
+    const hood = this._mesh(new THREE.SphereGeometry(0.12, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.jacket); hood.position.set(0, 0.54, -0.12); hood.rotation.x = -0.9; hood.scale.set(1.1, 0.7, 1); this.torso.add(hood);
+    const gaiter = this._mesh(new THREE.CylinderGeometry(0.085, 0.1, 0.12, 12), M.trim); gaiter.position.y = 0.6; this.torso.add(gaiter);
+    this.head = new THREE.Group(); this.head.position.y = 0.73; this.torso.add(this.head);
+    const face = this._mesh(new THREE.SphereGeometry(0.105, 16, 12), M.skin); this.head.add(face);
+    const helm = this._mesh(new THREE.SphereGeometry(0.138, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), M.helmet); helm.position.y = 0.012; this.head.add(helm);
+    const brim = this._mesh(new THREE.BoxGeometry(0.16, 0.015, 0.05), M.helmet); brim.position.set(0, 0.045, 0.125); this.head.add(brim);
+    for (const s of [1, -1]) { const ear = this._mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 12), M.helmet); ear.rotation.z = Math.PI / 2; ear.position.set(s * 0.125, -0.03, -0.005); this.head.add(ear); }
+    const strap = this._mesh(new THREE.CylinderGeometry(0.143, 0.143, 0.042, 20, 1, true), M.frame); strap.position.y = 0.0; this.head.add(strap);
+    const frame = this._mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.085, 20, 1, true, -1.0, 2.0), M.frame); frame.position.y = 0.0; this.head.add(frame);
+    const lens = this._mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.068, 20, 1, true, -0.92, 1.84), M.lens); lens.position.y = 0.0; this.head.add(lens);
     this.arms = [];
     for (const s of [1, -1]) {
-      const sh = new THREE.Group(); sh.position.set(s * 0.27, 0.52, 0); this.torso.add(sh);
-      const ua = this._box(0.12, 0.32, 0.12, M.jacket); ua.position.y = -0.16; sh.add(ua);
-      const el = new THREE.Group(); el.position.y = -0.32; sh.add(el);
-      const fa = this._box(0.11, 0.28, 0.11, M.jacket); fa.position.y = -0.14; el.add(fa);
+      const sh = new THREE.Group(); sh.position.set(s * 0.25, 0.48, 0); this.torso.add(sh);
+      const sp = this._mesh(new THREE.SphereGeometry(0.085, 10, 8), M.jacket); sh.add(sp);
+      const ua = this._mesh(cap(0.072, 0.2), M.jacket); ua.position.y = -0.15; sh.add(ua);
+      const el = new THREE.Group(); el.position.y = -0.31; sh.add(el);
+      const fa = this._mesh(cap(0.065, 0.18), M.jacket); fa.position.y = -0.13; el.add(fa);
+      const cuff = this._mesh(new THREE.CylinderGeometry(0.07, 0.072, 0.05, 10), M.trim); cuff.position.y = -0.24; el.add(cuff);
       const hand = new THREE.Group(); hand.position.y = -0.3; el.add(hand);
-      const gl = this._box(0.12, 0.12, 0.12, M.glove); hand.add(gl);
+      const gl = this._mesh(new RoundedBoxGeometry(0.09, 0.12, 0.1, 2, 0.03), M.gloves); hand.add(gl);
+      const th = this._mesh(cap(0.022, 0.05, 6), M.gloves); th.position.set(-s * 0.045, 0.01, 0.04); th.rotation.z = s * 0.6; hand.add(th);
       this.arms.push({ sh, el, hand, s });
     }
   }
 
-  setSport(sport) {
+  setSport(sport, design = this.design) {
     this.sport = sport;
-    for (const c of [...this.gear.children]) { this.gear.remove(c); c.traverse((o) => o.geometry && o.geometry.dispose()); }
+    this.design = design || DEFAULT_GEAR;
+    for (const c of [...this.gear.children]) this.gear.remove(c);
     for (const a of this.arms) for (const c of [...a.hand.children]) if (c.userData.pole) a.hand.remove(c);
     const M = this.mats;
+    this.skis = null; this.board = null;
     if (sport === 'ski') {
-      for (const s of [1, -1]) {
-        const g = new THREE.Group(); g.position.set(s * 0.11, 0.0, 0.05);
-        const ski = this._box(0.1, 0.035, 1.6, M.gear);
-        const base = this._box(0.102, 0.012, 1.6, M.base); base.position.y = -0.022;
-        const tip = this._box(0.1, 0.035, 0.26, M.gear); tip.position.set(0, 0.05, 0.9); tip.rotation.x = -0.45;
-        const tail = this._box(0.1, 0.035, 0.22, M.gear); tail.position.set(0, 0.04, -0.88); tail.rotation.x = 0.38;
-        g.add(ski, base, tip, tail);
-        this.gear.add(g);
-      }
+      this.skis = buildSkiPair(this.design, M);
+      if (this.ghost) this.skis.forEach((s) => s.traverse((o) => { if (o.material) o.material = M.base; }));
+      this.gear.add(...this.skis);
       for (const a of this.arms) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.1, 5), M.pole);
-        pole.position.y = -0.5; pole.userData.pole = true;
-        const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.01, 8), M.base);
-        basket.position.y = -0.42; pole.add(basket);
+        const pole = new THREE.Group(); pole.userData.pole = true;
+        const shaft = this._mesh(new THREE.CylinderGeometry(0.011, 0.009, 1.12, 6), M.pole); shaft.position.y = -0.5;
+        const grip = this._mesh(new THREE.CylinderGeometry(0.022, 0.02, 0.13, 8), M.frame); grip.position.y = 0.0;
+        const basket = this._mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.012, 10), M.frame); basket.position.y = -0.98;
+        pole.add(shaft, grip, basket);
+        pole.rotation.x = 0.35;
         a.hand.add(pole);
       }
       this.figure.rotation.y = 0;
       this.head.rotation.y = 0;
-      for (const L of this.legs) L.thigh.position.x = L.s * 0.11;
+      for (const L of this.legs) L.thigh.position.x = L.s * 0.12;
     } else {
-      const g = new THREE.Group();
-      const board = this._box(0.3, 0.035, 1.2, M.gear);
-      const base = this._box(0.302, 0.012, 1.2, M.base); base.position.y = -0.022;
-      const nose = this._box(0.3, 0.035, 0.22, M.gear); nose.position.set(0, 0.035, 0.68); nose.rotation.x = -0.32;
-      const tail = this._box(0.3, 0.035, 0.22, M.gear); tail.position.set(0, 0.035, -0.68); tail.rotation.x = 0.32;
-      g.add(board, base, nose, tail);
-      for (const s of [1, -1]) { const b = this._box(0.26, 0.06, 0.12, M.base); b.position.set(0, 0.04, s * 0.24); g.add(b); }
-      this.gear.add(g);
+      this.board = buildBoard(this.design, M);
+      if (this.ghost) this.board.traverse((o) => { if (o.material) o.material = M.base; });
+      this.gear.add(this.board);
       this.figure.rotation.y = -Math.PI / 2;
-      this.head.rotation.y = Math.PI / 2 * 0.85;
-      for (const L of this.legs) L.thigh.position.x = L.s * 0.24;
+      this.head.rotation.y = (Math.PI / 2) * 0.85;
+      for (const L of this.legs) L.thigh.position.x = L.s * 0.25;
     }
   }
 
   setLook(look) {
-    for (const k of ['jacket', 'pants', 'helmet', 'lens', 'gear']) {
+    for (const k of ['jacket', 'trim', 'pants', 'helmet', 'lens', 'gloves', 'skin']) {
       if (!look[k]) continue;
       this.mats[k].color.set(look[k]);
+      if (k === 'lens') this.mats.lens.emissive.set(look[k]);
       if (this.ghost) this.mats[k].color.lerp(new THREE.Color('#bfe9ff'), 0.55);
     }
   }
 
-  // pose: { crouch 0..1, grab 0..3, bail bool, t seconds, idle bool }
+  // ends of the skis / board in world space, for trick trails
+  trailPoints(out) {
+    this.root.updateMatrixWorld(true);
+    let n = 0;
+    if (this.skis) for (const s of this.skis) {
+      out[n++] = s.localToWorld(_v.set(0, 0.05, 0.86)).clone();
+      out[n++] = s.localToWorld(_v.set(0, 0.04, -0.84)).clone();
+    } else if (this.board) {
+      out[n++] = this.board.localToWorld(_v.set(0, 0.06, 0.74)).clone();
+      out[n++] = this.board.localToWorld(_v.set(0, 0.06, -0.74)).clone();
+    }
+    return n;
+  }
+
+  // two-bone IK: point this arm's hand at a world-space target
+  _reach(arm, target, k) {
+    this.torso.updateMatrixWorld(true);
+    const local = this.torso.worldToLocal(_v.copy(target));
+    const d = local.sub(arm.sh.position);
+    const L1 = 0.31, L2 = 0.3;
+    const dist = Math.min(Math.max(d.length(), 0.12), L1 + L2 - 0.01);
+    const dir = _w.copy(d).normalize();
+    const pole = _z.set(arm.s * 0.6, -0.2, -1).normalize();
+    const pn = _x.crossVectors(dir, pole).normalize();
+    const cosA = (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist);
+    const a = Math.acos(Math.min(1, Math.max(-1, cosA)));
+    const upper = dir.clone().applyAxisAngle(pn, -a);
+    const yAx = _y.copy(upper).negate();
+    const perp = dir.clone().addScaledVector(upper, -dir.dot(upper)).normalize();
+    const xAx = new THREE.Vector3().crossVectors(yAx, perp).normalize();
+    _m.makeBasis(xAx, yAx, perp);
+    const q = new THREE.Quaternion().setFromRotationMatrix(_m);
+    arm.sh.quaternion.slerp(q, k);
+    const cosE = (L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2);
+    const bend = Math.PI - Math.acos(Math.min(1, Math.max(-1, cosE)));
+    arm.el.rotation.set(lerp(arm.el.rotation.x, -bend, k), 0, 0);
+  }
+
+  // pose: { crouch 0..1, grab 0..3, bail, t, idle, air 0/1, spin (rad/s), flip (rad/s) }
   update(pose, dt) {
     const k = 1 - Math.exp(-14 * dt);
     const P = this.p;
-    P.crouch = lerp(P.crouch, pose.crouch, k);
-    P.t = pose.t;
-    const c = Math.max(0, Math.min(1, P.crouch));
     const board = this.sport === 'board';
-    const grab = pose.grab | 0;
-    const a = 0.12 + c * (grab ? 1.15 : 0.95);
+    const grab = pose.bail ? 0 : pose.grab | 0;
+    const flipping = Math.abs(pose.flip || 0) > 1.5;
+    const tuck = grab ? 1 : flipping ? 0.85 : 0;
+    P.crouch = lerp(P.crouch, Math.max(pose.crouch, tuck), k);
+    P.air = lerp(P.air, pose.air ? 1 : 0, 1 - Math.exp(-8 * dt));
+    P.twist = lerp(P.twist, -(pose.spin || 0) * 0.05, 1 - Math.exp(-6 * dt));
+    P.gw = lerp(P.gw, grab ? 1 : 0, 1 - Math.exp(-16 * dt));
+    if (grab) P.grab = grab;
+    const c = Math.max(0, Math.min(1, P.crouch));
+    const a = 0.12 + c * 1.15;
     for (const L of this.legs) {
-      L.thigh.rotation.x = lerp(L.thigh.rotation.x, -a, k);
-      L.knee.rotation.x = lerp(L.knee.rotation.x, 2 * a, k);
-      L.ankle.rotation.x = lerp(L.ankle.rotation.x, -a, k);
+      L.thigh.rotation.x = -a; L.knee.rotation.x = 2 * a; L.ankle.rotation.x = -a;
     }
-    this.hips.position.y = 0.075 + 0.9 * Math.cos(a);
-    let torsoX = 0.12 + c * 0.55 + (grab === 1 ? 0.3 : grab === 2 ? 0.2 : 0);
-    const breathe = pose.idle ? Math.sin(P.t * 1.6) * 0.02 : 0;
-    this.torso.rotation.x = lerp(this.torso.rotation.x, torsoX + breathe, k);
+    const hipsY = 0.075 + 0.9 * Math.cos(a);
+    this.hips.position.y = hipsY;
+    // in the air the knees come up to the chest instead of the hips dropping
+    this.body.position.y = -0.95 + (0.975 - hipsY) * P.air * 0.85;
+    const breathe = pose.idle ? Math.sin(pose.t * 1.6) * 0.02 : 0;
+    this.torso.rotation.x = 0.1 + c * 0.5 + breathe + P.gw * (grab === 3 ? 0.05 : board ? 0.75 : 0.25);
+    this.torso.rotation.z = board ? P.gw * (P.grab === 2 ? 0.35 : 0) : 0;
+    this.torso.rotation.y = P.twist;
 
-    const targets = this.arms.map((A) => {
-      const s = A.s;
-      if (pose.bail) return { x: Math.sin(P.t * 11 + s) * 1.3 - 1, z: s * (0.6 + Math.sin(P.t * 9) * 0.5), e: -0.6 };
-      if (board) return { x: -0.25, z: s * 0.75, e: -0.35 };
-      return { x: -0.42, z: s * 0.22, e: -0.55 };
-    });
-    if (grab && !pose.bail) {
-      const gi = board ? (grab === 2 ? 0 : 1) : grab === 2 ? 0 : 1; // which arm grabs
-      const A = targets[gi], s = this.arms[gi].s;
-      if (grab === 1) { A.x = -1.45; A.z = -s * 0.12; A.e = -0.15; }
-      else if (grab === 2) { A.x = -0.95; A.z = s * 0.08; A.e = -0.45; }
-      else { A.x = 0.55; A.z = s * 0.25; A.e = -0.9; }
+    // gear tweaks for style
+    if (this.skis) {
+      const cross = P.gw * (P.grab === 1 ? 0.22 : 0);
+      this.skis[0].rotation.y = -cross; this.skis[1].rotation.y = cross;
+      const jap = P.gw * (P.grab === 3 ? 0.5 : 0);
+      this.skis[0].rotation.x = -jap; this.skis[0].rotation.z = jap * 0.4;
+      this.skis[1].rotation.x = P.gw * (P.grab === 2 ? -0.2 : 0);
+    } else if (this.board) {
+      const method = P.gw * (P.grab === 3 ? 1 : 0);
+      this.gear.rotation.z = method * 0.65;
+      this.gear.position.x = method * 0.12;
+      this.gear.position.y = method * 0.18;
+      this.gear.rotation.x = P.gw * (P.grab === 1 ? 0.15 : 0);
     }
-    this.arms.forEach((A, i) => {
-      const T = targets[i];
-      A.sh.rotation.x = lerp(A.sh.rotation.x, T.x, k);
-      A.sh.rotation.z = lerp(A.sh.rotation.z, T.z, k);
-      A.el.rotation.x = lerp(A.el.rotation.x, T.e, k);
+
+    // arms: rest pose, then reach for the grab with IK
+    this.arms.forEach((A) => {
+      let tx, tz, te;
+      if (pose.bail) { tx = Math.sin(pose.t * 11 + A.s) * 1.3 - 1; tz = A.s * (0.6 + Math.sin(pose.t * 9) * 0.5); te = -0.6; }
+      else if (board) { tx = -0.3; tz = A.s * (0.85 - P.air * 0.3); te = -0.35; }
+      else { tx = -0.45 + P.air * -0.2; tz = A.s * (0.25 - Math.min(0.15, Math.abs(P.twist))); te = -0.6; }
+      const e = new THREE.Euler(lerp(A.sh.rotation.x, tx, k), 0, lerp(A.sh.rotation.z, tz, k));
+      A.sh.quaternion.setFromEuler(e);
+      A.el.rotation.set(lerp(A.el.rotation.x, te, k), 0, 0);
     });
+    if (P.gw > 0.02 && !pose.bail) {
+      const g = P.grab;
+      let arm, target;
+      if (this.skis) {
+        const L = this.skis[0], R = this.skis[1];
+        if (g === 1) { arm = this.arms[1]; target = L.localToWorld(_v.set(0.05, 0.05, 0.22)); }
+        else if (g === 2) { arm = this.arms[1]; target = R.localToWorld(_v.set(-0.06, 0.04, 0.0)); }
+        else { arm = this.arms[1]; target = L.localToWorld(_v.set(0.02, 0.05, 0.35)); }
+      } else {
+        const B = this.board;
+        if (g === 1) { arm = this.arms[1]; target = B.localToWorld(_v.set(-0.13, 0.05, -0.02)); }
+        else if (g === 2) { arm = this.arms[0]; target = B.localToWorld(_v.set(0.13, 0.05, 0.05)); }
+        else { arm = this.arms[0]; target = B.localToWorld(_v.set(0.13, 0.05, -0.05)); }
+      }
+      this.root.updateMatrixWorld(true);
+      this._reach(arm, target.clone(), P.gw);
+    }
   }
 }

@@ -2,10 +2,14 @@ import * as THREE from 'three';
 import { PARKS, parkStats } from './parks.js';
 import { World } from './world.js';
 import { Player, GRAB_NAMES } from './player.js';
-import { RiderModel, PALETTE, LOOK_LABELS } from './rider.js';
+import { RiderModel, PALETTE, LOOK_LABELS, buildSkiPair, buildBoard } from './rider.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
 import { Store } from './store.js';
+import { Auth, decodeJwt } from './auth.js';
+import { createSky } from './sky.js';
+import { ITEMS, ITEM, CATS, STATS, STAT_LABEL, gearStats } from './shop.js';
+import { GOOGLE_CLIENT_ID } from './config.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -14,63 +18,55 @@ const fmtTime = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return `$
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-const store = new Store();
+const auth = new Auth();
+let store = new Store('guest');
+let account = null;
 const input = new Input();
 const sfx = new Sfx();
-sfx.enabled = store.data.settings.sound;
 
 // ------------------------------------------------------------------ renderer
 const canvas = $('#game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.shadowMap.enabled = store.data.settings.shadows;
+renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 9000);
-
-const skyU = {
-  top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() },
-  sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunColor: { value: new THREE.Color() },
-};
-const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(5000, 32, 16),
-  new THREE.ShaderMaterial({
-    uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
-    vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; varying vec3 vDir;
-      void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 c = mix(horizon, top, pow(h, 0.5));
-        float s = max(dot(d, normalize(sunDir)), 0.0); c += sunColor * (pow(s, 900.0) * 6.0 + pow(s, 10.0) * 0.22);
-        gl_FragColor = vec4(c, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  }),
-);
-sky.frustumCulled = false;
-sky.renderOrder = -1;
-scene.add(sky);
+const sky = createSky();
+scene.add(sky.mesh);
 
 const hemi = new THREE.HemisphereLight(0xffffff, 0x8899aa, 1);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 2.5);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 300 });
+Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 320 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 const sunDir = new THREE.Vector3(0, 1, 0);
 
-function applyLighting(L) {
+function applyQuality() {
+  const q = store.data.settings.quality;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1));
+  renderer.shadowMap.enabled = store.data.settings.shadows && q !== 'low';
+  const size = q === 'high' ? 2048 : 1024;
+  if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
+}
+
+function applyLighting(p) {
+  const L = p.light;
   sunDir.set(...L.sunDir).normalize();
   sun.color.set(L.sunColor); sun.intensity = L.sunInt;
   hemi.color.set(L.hemiSky); hemi.groundColor.set(L.hemiGround); hemi.intensity = L.hemiInt;
-  skyU.top.value.set(L.skyTop); skyU.horizon.value.set(L.skyHorizon);
-  skyU.sunDir.value.copy(sunDir); skyU.sunColor.value.set(L.sunColor);
+  const u = sky.uniforms;
+  u.top.value.set(L.skyTop); u.horizon.value.set(L.skyHorizon);
+  u.sunDir.value.copy(sunDir); u.sunColor.value.set(L.sunColor);
+  u.clouds.value = p.clouds || 0; u.aurora.value = p.aurora ? 1 : 0; u.stars.value = p.stars ? 1 : 0;
   scene.fog = new THREE.FogExp2(new THREE.Color(L.skyHorizon), L.fog);
   renderer.toneMappingExposure = L.exposure;
   snowfall.intensity = L.snow;
@@ -87,7 +83,7 @@ const flake = (() => {
 })();
 class Spray {
   constructor() {
-    this.N = 600;
+    this.N = 700;
     this.pos = new Float32Array(this.N * 3).fill(-9999);
     this.vel = new Float32Array(this.N * 3);
     this.life = new Float32Array(this.N);
@@ -100,14 +96,14 @@ class Spray {
   }
   emit(p, v, n, spread, up) {
     for (let k = 0; k < n; k++) {
-      const i = this.i = (this.i + 1) % this.N;
+      const i = (this.i = (this.i + 1) % this.N);
       this.pos[i * 3] = p.x + (Math.random() - 0.5) * 0.5;
       this.pos[i * 3 + 1] = p.y + 0.05;
       this.pos[i * 3 + 2] = p.z + (Math.random() - 0.5) * 0.5;
       this.vel[i * 3] = v.x * 0.4 + (Math.random() - 0.5) * spread;
       this.vel[i * 3 + 1] = up * (0.5 + Math.random());
       this.vel[i * 3 + 2] = v.z * 0.4 + (Math.random() - 0.5) * spread;
-      this.life[i] = 0.5 + Math.random() * 0.5;
+      this.life[i] = 0.5 + Math.random() * 0.6;
     }
   }
   update(dt) {
@@ -125,7 +121,7 @@ class Spray {
 }
 class Snowfall {
   constructor() {
-    this.N = 2200; this.intensity = 0;
+    this.N = 2200; this.intensity = 0; this.t = 0;
     this.pos = new Float32Array(this.N * 3);
     for (let i = 0; i < this.N; i++) { this.pos[i * 3] = (Math.random() - 0.5) * 80; this.pos[i * 3 + 1] = Math.random() * 40; this.pos[i * 3 + 2] = (Math.random() - 0.5) * 80; }
     const g = new THREE.BufferGeometry();
@@ -133,7 +129,6 @@ class Snowfall {
     this.points = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, map: flake, transparent: true, opacity: 0.85, depthWrite: false }));
     this.points.frustumCulled = false;
     scene.add(this.points);
-    this.t = 0;
   }
   update(dt, cam) {
     this.points.visible = this.intensity > 0.01;
@@ -145,7 +140,7 @@ class Snowfall {
       const k = i * 3;
       this.pos[k + 1] -= dt * (2 + (i % 5) * 0.3);
       this.pos[k] += Math.sin(this.t * 0.7 + i) * dt * 0.6;
-      let rx = this.pos[k] - cam.x, ry = this.pos[k + 1] - cam.y, rz = this.pos[k + 2] - cam.z;
+      const rx = this.pos[k] - cam.x, ry = this.pos[k + 1] - cam.y, rz = this.pos[k + 2] - cam.z;
       if (rx > 40) this.pos[k] -= 80; else if (rx < -40) this.pos[k] += 80;
       if (rz > 40) this.pos[k + 2] -= 80; else if (rz < -40) this.pos[k + 2] += 80;
       if (ry < -15) this.pos[k + 1] += 40; else if (ry > 25) this.pos[k + 1] -= 40;
@@ -153,17 +148,64 @@ class Snowfall {
     this.points.geometry.attributes.position.needsUpdate = true;
   }
 }
+// swooshes that follow the skis / board through the air
+class Trails {
+  constructor() {
+    this.N = 46;
+    this.ribbons = [0, 1].map(() => {
+      const pos = new Float32Array(this.N * 2 * 3), col = new Float32Array(this.N * 2 * 4);
+      const idx = [];
+      for (let i = 0; i < this.N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+      g.setIndex(idx);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      m.frustumCulled = false;
+      scene.add(m);
+      return { mesh: m, pos, col, pts: [], tint: new THREE.Color('#ffffff') };
+    });
+    this.tmp = [];
+  }
+  setTint(hex) { for (const r of this.ribbons) r.tint.set(hex); }
+  update(dt, active, model, fade) {
+    if (active) {
+      const n = model.trailPoints(this.tmp);
+      for (let r = 0; r < 2; r++) {
+        const R = this.ribbons[r];
+        if (r * 2 + 1 < n) { R.pts.unshift([this.tmp[r * 2], this.tmp[r * 2 + 1]]); if (R.pts.length > this.N) R.pts.pop(); }
+        else R.pts.length = 0;
+      }
+    } else for (const R of this.ribbons) if (R.pts.length) R.pts.pop(), R.pts.length && R.pts.pop();
+    for (const R of this.ribbons) {
+      const L = R.pts.length;
+      R.mesh.visible = L > 1;
+      if (L < 2) continue;
+      for (let i = 0; i < this.N; i++) {
+        const p = R.pts[Math.min(i, L - 1)];
+        const a = i < L ? (1 - i / L) ** 1.5 * 0.55 * fade : 0;
+        R.pos.set([p[0].x, p[0].y, p[0].z, p[1].x, p[1].y, p[1].z], i * 6);
+        R.col.set([R.tint.r, R.tint.g, R.tint.b, a, R.tint.r, R.tint.g, R.tint.b, a * 0.25], i * 8);
+      }
+      R.mesh.geometry.attributes.position.needsUpdate = true;
+      R.mesh.geometry.attributes.color.needsUpdate = true;
+    }
+  }
+  clear() { for (const R of this.ribbons) { R.pts.length = 0; R.mesh.visible = false; } }
+}
 const spray = new Spray();
 const snowfall = new Snowfall();
+const trails = new Trails();
 
 // ------------------------------------------------------------------ game state
 let state = 'loading';
-let park = PARKS.find((p) => p.id === store.data.park) || PARKS[0];
-let sport = store.data.sport;
+let park = PARKS[0];
+let sport = 'ski';
 let world = null, player = null;
 let runTime = 0, acc = 0, recording = [], recNext = 0;
 let ghostFrames = null, ghostEnd = 0;
-let camMode = 0, menuAngle = 0, gondola = null, finishTimer = 0;
+let camMode = 0, menuAngle = 0, gondola = null, finishTimer = 0, finishAt = 0, shake = 0;
+const gearDesign = () => ITEM[store.data.equip[sport === 'ski' ? 'ski' : 'board']].design;
 const riderModel = new RiderModel(store.data.look, sport);
 const ghostModel = new RiderModel(store.data.look, sport, { ghost: true });
 ghostModel.root.visible = false;
@@ -175,39 +217,61 @@ const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.
 const events = {
   onTrick(name, pts, q) { showTrick(name, pts, q); sfx.ding(q === 'clean' ? 1 : 0.6); },
   onBank(total, mult, count) { sfx.bank(); if (count > 1) centerMsg(`+${fmt(total)}`, 'bank', 1100, `${count} trick combo · ×${mult.toFixed(1)}`); },
-  onBail(reason, lost) { sfx.crash(); centerMsg('BAIL!', 'bail', 1500, reason + (lost ? ` · combo lost (${fmt(lost)})` : '')); },
-  onLand(q, impact) { sfx.thump(Math.min(1, impact / 10)); if (impact > 2) spray.emit(player.pos, player.vel, Math.min(40, impact * 5), 4, 2.5); },
+  onBail(reason, lost) { sfx.crash(); shake = store.data.settings.shake ? 0.5 : 0; centerMsg('BAIL!', 'bail', 1500, reason + (lost ? ` · combo lost (${fmt(lost)})` : '')); },
+  onLand(q, impact) {
+    sfx.thump(Math.min(1, impact / 10));
+    if (impact > 2) spray.emit(player.pos, player.vel, Math.min(60, impact * 6), 5, 3);
+    if (store.data.settings.shake) shake = Math.max(shake, Math.min(0.35, (impact - 5) / 25));
+  },
   onTakeoff(type) { if (type === 'pop') sfx.pop(); },
   onRail(on) { sfx.rail(on); },
   onFinish() { finishRun(); },
-  onRespawn() { toast('Back on your feet'); },
+  onRespawn() { toast('Back on your feet'); trails.clear(); },
 };
 
 function loadPark(p) {
   if (world) world.dispose();
   park = p;
   store.data.park = p.id; store.save();
-  world = new World(scene, p);
-  applyLighting(p.light);
+  world = new World(scene, p, { quality: store.data.settings.quality });
+  applyLighting(p);
+  trails.setTint(p.aurora ? '#b9a6ff' : '#ffffff');
   player = new Player(world, sport, events);
-  player.settings.invertFlip = store.data.settings.invertFlip;
+  applyPlayerSettings();
   buildProgressMarks();
+  applyQuality();
+}
+
+function applyPlayerSettings() {
+  if (!player) return;
+  player.sport = sport;
+  player.settings.invertFlip = store.data.settings.invertFlip;
+  player.gear = gearStats(store.data.equip, sport);
+}
+
+function refreshRider() {
+  riderModel.setLook(store.data.look); ghostModel.setLook(store.data.look);
+  riderModel.setSport(sport, gearDesign()); ghostModel.setSport(sport, gearDesign());
+  applyPlayerSettings();
 }
 
 function setSport(s) {
   sport = s;
   store.data.sport = s; store.save();
-  riderModel.setSport(s); ghostModel.setSport(s);
-  if (player) player.sport = s;
+  refreshRider();
   $$('.seg [data-sport]').forEach((b) => b.classList.toggle('on', b.dataset.sport === s));
   updateGrabHint();
   renderParks();
   renderRiderCard();
+  if (state === 'locker') renderLocker();
 }
 
 // ------------------------------------------------------------------ screens
+const MENU_SCREENS = new Set(['title', 'parks', 'locker', 'shop', 'settings', 'controls']);
 function show(id) {
   $$('.screen').forEach((el) => el.classList.toggle('show', el.id === id));
+  overlay('topbar', MENU_SCREENS.has(id));
+  if (MENU_SCREENS.has(id)) renderTopbar();
 }
 function overlay(id, on) { $('#' + id).classList.toggle('show', on); }
 
@@ -218,6 +282,7 @@ function goMenu() {
   player.resetRun(0, world.startZ, 0);
   riderModel.root.visible = true; ghostModel.root.visible = false;
   world.introCabin.visible = false;
+  trails.clear();
   sfx.silence();
   renderRiderCard();
 }
@@ -227,19 +292,31 @@ function goScreen(id) {
   if (id === 'parks') renderParks();
   if (id === 'locker') renderLocker();
   if (id === 'settings') renderSettings();
-  state = id === 'locker' ? 'locker' : 'menu';
+  if (id === 'shop') renderShop();
+  state = id === 'locker' || id === 'shop' ? id : 'menu';
   show(id);
 }
 
 $$('[data-go]').forEach((b) => b.addEventListener('click', () => { sfx.init(); sfx.click(); goScreen(b.dataset.go); }));
 $$('.seg [data-sport]').forEach((b) => b.addEventListener('click', () => { sfx.click(); setSport(b.dataset.sport); }));
 
+function renderTopbar() {
+  if (!account) return;
+  $('#tbCoins').textContent = fmt(store.data.coins);
+  $('#tbName').textContent = account.username;
+  const av = $('#tbAvatar');
+  if (account.picture) { av.style.backgroundImage = `url("${account.picture}")`; av.textContent = ''; }
+  else { av.style.backgroundImage = ''; av.textContent = account.username[0].toUpperCase(); }
+}
+$('#tbSignOut').addEventListener('click', () => signOut());
+
 function renderRiderCard() {
+  if (!account) return;
   const lines = PARKS.map((p) => {
     const b = store.best(p.id, sport);
-    return `<div>${esc(p.name)}: <b style="font-size:1rem">${b ? fmt(b) : '—'}</b></div>`;
+    return `<div><span>${esc(p.name)}</span><b>${b ? fmt(b) : '—'}</b></div>`;
   }).join('');
-  $('#riderCard').innerHTML = `<small>Rider</small><b>${esc(store.data.name)}</b><small style="margin-top:4px">${sport === 'ski' ? 'Skis' : 'Snowboard'} · best scores</small><div class="bests">${lines}</div>`;
+  $('#riderCard').innerHTML = `<small>${sport === 'ski' ? 'Skis' : 'Snowboard'} · best scores</small><div class="bests">${lines}</div>`;
 }
 
 function renderParks() {
@@ -251,22 +328,44 @@ function renderParks() {
     const el = document.createElement('button');
     el.className = 'park';
     el.style.setProperty('--accent', p.accent);
+    el.style.setProperty('--sky', `linear-gradient(160deg, ${p.light.skyTop}, ${p.light.skyHorizon})`);
     el.innerHTML = `
+      <div class="park-art"><i></i><i></i><i></i></div>
       <div class="tag">${esc(p.tag)}</div>
       <h3>${esc(p.name)}</h3>
       <div class="diff">${[1, 2, 3].map((i) => `<i class="${i <= p.difficulty ? 'on' : ''}"></i>`).join('')}</div>
       <p>${esc(p.desc)}</p>
-      <div class="facts"><span><b>${(p.length / 1000).toFixed(2)}</b>km</span><span><b>${st.kickers}</b>kickers</span><span><b>${st.rails}</b>rails &amp; boxes</span>${st.drops ? `<span><b>${st.drops}</b>drops</span>` : ''}</div>
+      <div class="facts"><span><b>${(p.length / 1000).toFixed(2)}</b>km</span><span><b>${st.kickers}</b>kickers</span><span><b>${st.rails}</b>rails</span>${st.drops ? `<span><b>${st.drops}</b>drops</span>` : ''}</div>
       <div class="pb"><span>Best (${sport === 'ski' ? 'skis' : 'board'})<br><b>${best ? fmt(best) : '—'}</b></span><span class="go">Ride ›</span></div>`;
     el.addEventListener('click', () => { sfx.init(); sfx.click(); selectPark(p); });
     list.appendChild(el);
   }
 }
 
+// ------------------------------------------------------------------ locker
+function statBars(stats) {
+  return `<div class="statbars">${STATS.map((s) => `<div><span>${STAT_LABEL[s]}</span><i><b style="width:${stats[s]}%"></b></i><em>+${stats[s]}</em></div>`).join('')}</div>`;
+}
 function renderLocker() {
-  $('#riderName').value = store.data.name;
+  const d = store.data;
   const box = $('#swatches');
   box.innerHTML = '';
+  // gear slots
+  const slots = document.createElement('div');
+  slots.className = 'slots';
+  const slotList = [[sport === 'ski' ? 'ski' : 'board', sport === 'ski' ? 'Skis' : 'Snowboard'], ['jacket', 'Jacket'], ['pants', 'Pants'], ['helmet', 'Helmet'], ['goggles', 'Goggles']];
+  for (const [slot, label] of slotList) {
+    const owned = ITEMS.filter((i) => i.cat === slot && d.owned.includes(i.id));
+    const sel = document.createElement('label');
+    sel.className = 'slot';
+    sel.innerHTML = `<span>${label}</span><select>${owned.map((i) => `<option value="${i.id}" ${d.equip[slot] === i.id ? 'selected' : ''}>${esc(i.brand)} ${esc(i.name)}${i.total ? ` (+${i.total})` : ''}</option>`).join('')}</select>`;
+    sel.querySelector('select').addEventListener('change', (e) => { equip(e.target.value); renderLocker(); });
+    slots.appendChild(sel);
+  }
+  box.appendChild(slots);
+  const sb = document.createElement('div');
+  sb.innerHTML = `<h3>Your stats</h3>${statBars(gearStats(d.equip, sport))}<p class="muted small">Buy better gear in the Shop to raise your stats.</p><h3>Colors</h3>`;
+  box.appendChild(sb);
   for (const key of Object.keys(PALETTE)) {
     const row = document.createElement('div');
     row.className = 'sw-row';
@@ -276,10 +375,10 @@ function renderLocker() {
       const b = document.createElement('button');
       b.style.background = c;
       b.title = c;
-      b.classList.toggle('on', store.data.look[key] === c);
+      b.classList.toggle('on', d.look[key] === c);
       b.addEventListener('click', () => {
-        store.data.look[key] = c; store.save();
-        riderModel.setLook(store.data.look); ghostModel.setLook(store.data.look);
+        d.look[key] = c; store.save();
+        refreshRider();
         sw.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
         sfx.click();
       });
@@ -288,33 +387,239 @@ function renderLocker() {
     box.appendChild(row);
   }
 }
-$('#riderName').addEventListener('input', (e) => {
-  store.data.name = e.target.value.trim().slice(0, 14) || 'Rider';
-  store.save();
-});
 $('#randomLook').addEventListener('click', () => {
-  for (const k of Object.keys(PALETTE)) store.data.look[k] = PALETTE[k][Math.floor(Math.random() * PALETTE[k].length)];
+  for (const k of Object.keys(PALETTE)) if (k !== 'skin') store.data.look[k] = PALETTE[k][Math.floor(Math.random() * PALETTE[k].length)];
   store.save();
-  riderModel.setLook(store.data.look); ghostModel.setLook(store.data.look);
+  refreshRider();
   renderLocker();
 });
 
-function renderSettings() {
-  $$('[data-set]').forEach((el) => { el.checked = !!store.data.settings[el.dataset.set]; });
+function equip(id) {
+  const it = ITEM[id];
+  if (!it) return;
+  const d = store.data;
+  d.equip[it.cat] = id;
+  if (it.cat === 'jacket') { d.look.jacket = it.design.color; d.look.trim = it.design.trim; }
+  if (it.cat === 'pants') d.look.pants = it.design.color;
+  if (it.cat === 'helmet') d.look.helmet = it.design.color;
+  if (it.cat === 'goggles') d.look.lens = it.design.color;
+  store.save();
+  if (it.cat === 'ski' && sport !== 'ski') setSport('ski');
+  else if (it.cat === 'board' && sport !== 'board') setSport('board');
+  else refreshRider();
 }
-$$('[data-set]').forEach((el) => el.addEventListener('change', () => {
-  const k = el.dataset.set;
-  store.data.settings[k] = el.checked; store.save();
-  if (k === 'sound') { sfx.init(); sfx.setEnabled(el.checked); }
-  if (k === 'shadows') { renderer.shadowMap.enabled = el.checked; scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); }); }
-  if (k === 'invertFlip' && player) player.settings.invertFlip = el.checked;
+
+// ------------------------------------------------------------------ shop
+class Thumbs {
+  constructor() {
+    this.cache = new Map();
+    this.r = null;
+  }
+  _init() {
+    if (this.r) return;
+    this.c = document.createElement('canvas');
+    this.r = new THREE.WebGLRenderer({ canvas: this.c, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.r.setSize(280, 200, false);
+    this.r.outputColorSpace = THREE.SRGBColorSpace;
+    this.r.toneMapping = THREE.ACESFilmicToneMapping;
+    this.scene = new THREE.Scene();
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8899aa', 1.6));
+    const d = new THREE.DirectionalLight('#ffffff', 2.4); d.position.set(2, 4, 3); this.scene.add(d);
+    this.cam = new THREE.PerspectiveCamera(30, 1.4, 0.05, 50);
+    this.rider = new RiderModel(store.data.look, 'ski');
+    this.rider.gear.visible = false;
+    for (const a of this.rider.arms) for (const c of a.hand.children) if (c.userData.pole) c.visible = false;
+  }
+  get(it) {
+    if (this.cache.has(it.id)) return this.cache.get(it.id);
+    this._init();
+    const holder = new THREE.Group();
+    this.scene.add(holder);
+    const cam = this.cam;
+    if (it.cat === 'ski') {
+      const skis = buildSkiPair(it.design);
+      skis.forEach((s, i) => { s.position.set((i - 0.5) * 0.26, 0, 0); s.rotation.x = Math.PI / 2 - 0.3; });
+      holder.add(...skis);
+      holder.rotation.z = Math.PI / 2 - 0.15;
+      cam.position.set(0, 0, 3.6); cam.lookAt(0, 0, 0);
+    } else if (it.cat === 'board') {
+      const b = buildBoard(it.design);
+      b.rotation.x = Math.PI / 2 - 0.35; b.rotation.y = 0;
+      holder.add(b);
+      holder.rotation.z = Math.PI / 2 - 0.12;
+      cam.position.set(0, 0, 3.4); cam.lookAt(0, 0, 0);
+    } else {
+      const look = { ...store.data.look, jacket: '#3a4150', trim: '#2b313c', pants: '#2b313c', helmet: '#d9dee6', lens: '#38bdf8' };
+      if (it.cat === 'jacket') { look.jacket = it.design.color; look.trim = it.design.trim; }
+      if (it.cat === 'pants') look.pants = it.design.color;
+      if (it.cat === 'helmet') look.helmet = it.design.color;
+      if (it.cat === 'goggles') look.lens = it.design.color;
+      this.rider.setLook(look);
+      this.rider.update({ crouch: 0.1, grab: 0, t: 0 }, 1);
+      this.rider.root.rotation.y = 0.5;
+      holder.add(this.rider.root);
+      const focus = { jacket: [0, 0.35, 2.4], pants: [0, -0.35, 2.6], helmet: [0, 0.75, 1.0], goggles: [0, 0.73, 0.8] }[it.cat];
+      cam.position.set(focus[0] + 0.25, focus[1] + 0.05, focus[2]); cam.lookAt(0, focus[1], 0);
+    }
+    this.r.render(this.scene, cam);
+    const url = this.c.toDataURL('image/png');
+    this.scene.remove(holder);
+    holder.remove(this.rider.root);
+    this.cache.set(it.id, url);
+    return url;
+  }
+}
+const thumbs = new Thumbs();
+let shopCat = 'ski';
+function renderShop() {
+  const d = store.data;
+  $('#shopCoins').textContent = fmt(d.coins);
+  $('#shopTabs').innerHTML = CATS.map((c) => `<button data-cat="${c.id}" class="${c.id === shopCat ? 'on' : ''}">${c.label}</button>`).join('');
+  $$('#shopTabs button').forEach((b) => b.addEventListener('click', () => { shopCat = b.dataset.cat; sfx.click(); renderShop(); }));
+  $('#shopStats').innerHTML = `<h3>Your stats (${sport === 'ski' ? 'skis' : 'snowboard'})</h3>${statBars(gearStats(d.equip, sport))}`;
+  const grid = $('#shopGrid');
+  grid.innerHTML = '';
+  const items = ITEMS.filter((i) => i.cat === shopCat).sort((a, b) => a.price - b.price);
+  for (const it of items) {
+    const owned = d.owned.includes(it.id), equipped = d.equip[it.cat] === it.id;
+    const el = document.createElement('div');
+    el.className = 'item' + (equipped ? ' equipped' : '');
+    const chips = Object.entries(it.stats).map(([k, v]) => `<span class="chip">+${v} ${STAT_LABEL[k]}</span>`).join('') || '<span class="chip dim">No boosts</span>';
+    let btn;
+    if (equipped) btn = '<button class="ibtn on" disabled>Equipped</button>';
+    else if (owned) btn = '<button class="ibtn" data-act="equip">Equip</button>';
+    else btn = `<button class="ibtn buy ${d.coins < it.price ? 'poor' : ''}" data-act="buy"><span class="coin"></span>${fmt(it.price)}</button>`;
+    el.innerHTML = `<div class="thumb"><img alt="" loading="lazy"></div><div class="ibody"><small>${esc(it.brand)}</small><b>${esc(it.name)}</b><div class="chips">${chips}</div><div class="iline"><em>+${it.total} total</em>${btn}</div></div>`;
+    grid.appendChild(el);
+    requestAnimationFrame(() => { el.querySelector('img').src = thumbs.get(it); });
+    const b = el.querySelector('[data-act]');
+    if (b) b.addEventListener('click', () => {
+      if (b.dataset.act === 'buy') {
+        if (d.coins < it.price) { toast(`You need ${fmt(it.price - d.coins)} more coins`); return; }
+        d.coins -= it.price;
+        d.owned.push(it.id);
+        sfx.bank();
+        toast(`Bought ${it.brand} ${it.name}`);
+      } else sfx.click();
+      equip(it.id);
+      renderShop();
+      renderTopbar();
+    });
+  }
+}
+
+// ------------------------------------------------------------------ settings
+function renderSettings() {
+  const s = store.data.settings;
+  $$('[data-set]').forEach((el) => {
+    const k = el.dataset.set;
+    if (el.type === 'checkbox') el.checked = !!s[k];
+    else el.value = s[k];
+  });
+  $('#setUser').value = account ? account.username : '';
+  $('#setEmail').textContent = account ? `${account.email || ''} · ${account.provider === 'google' ? 'Google account' : 'Cork9 account'}` : '';
+}
+$$('[data-set]').forEach((el) => el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
+  const k = el.dataset.set, s = store.data.settings;
+  s[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
+  store.save();
+  if (k === 'sound' || k === 'volume') { sfx.init(); sfx.setEnabled(s.sound, s.volume); }
+  if (k === 'shadows') applyQuality();
+  if (k === 'quality') { loadPark(park); player.resetRun(0, world.startZ, 0); }
+  if (k === 'invertFlip') applyPlayerSettings();
+  if (k === 'hints') updateGrabHint();
 }));
+$('#setUserSave').addEventListener('click', () => {
+  try { auth.rename(account, $('#setUser').value); toast('Username updated'); renderTopbar(); } catch (e) { toast(e.message); }
+});
 $('#resetScores').addEventListener('click', () => {
   if (!confirm('Clear all your saved scores and ghost runs?')) return;
-  store.data.boards = {}; store.save();
-  for (const p of PARKS) for (const s of ['ski', 'board']) localStorage.removeItem(`cork9.ghost.${p.id}.${s}`);
+  store.clearScores(PARKS);
   toast('Scores cleared');
 });
+$('#setSignOut').addEventListener('click', () => signOut());
+
+// ------------------------------------------------------------------ auth
+function showAuth() {
+  state = 'auth';
+  account = null;
+  show('auth');
+  overlay('topbar', false);
+  ['hud', 'gondolaUI', 'replayUI', 'touch'].forEach((o) => overlay(o, false));
+}
+function setAuthTab(t) {
+  $$('#authTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  $('#signInForm').hidden = t !== 'in';
+  $('#signUpForm').hidden = t !== 'up';
+  $$('.auth-err').forEach((e) => (e.textContent = ''));
+}
+$$('#authTabs button').forEach((b) => b.addEventListener('click', () => setAuthTab(b.dataset.tab)));
+$$('[data-switch]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); setAuthTab(a.dataset.switch); }));
+$$('.eye').forEach((b) => b.addEventListener('click', () => {
+  const inp = b.parentElement.querySelector('input');
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  b.classList.toggle('on', show);
+  b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+}));
+$('#signInForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try { onSignedIn(await auth.signIn(f.login.value, f.password.value)); }
+  catch (err) { f.querySelector('.auth-err').textContent = err.message; }
+});
+$('#signUpForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try { onSignedIn(await auth.signUp({ username: f.username.value, email: f.email.value, password: f.password.value }), true); }
+  catch (err) { f.querySelector('.auth-err').textContent = err.message; }
+});
+
+function setupGoogle() {
+  const box = $('#googleBtn');
+  if (!GOOGLE_CLIENT_ID) {
+    box.innerHTML = `<button type="button" class="gbtn"><svg viewBox="0 0 48 48" width="20" height="20"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.5z"/></svg><span>Continue with Google</span></button>`;
+    box.querySelector('button').addEventListener('click', () => {
+      $('#googleNote').textContent = 'Google sign-in isn’t switched on for this site yet. The site owner needs to add a Google Client ID in js/config.js (see the README). You can make a Cork9 account in the meantime.';
+    });
+    return;
+  }
+  const s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client';
+  s.async = true;
+  s.onload = () => {
+    google.accounts.id.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      callback: (resp) => {
+        try { const payload = decodeJwt(resp.credential); onSignedIn(auth.googleSignIn(payload)); }
+        catch (err) { $('#googleNote').textContent = 'Google sign-in failed. Please try again.'; console.error(err); }
+      },
+    });
+    google.accounts.id.renderButton(box, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', width: 300 });
+  };
+  s.onerror = () => { $('#googleNote').textContent = 'Couldn’t load Google sign-in. Check your connection.'; };
+  document.head.appendChild(s);
+}
+
+function onSignedIn(acc, isNew = false) {
+  account = acc;
+  store = new Store(acc.id);
+  sport = store.data.sport;
+  sfx.enabled = store.data.settings.sound;
+  sfx.setEnabled(store.data.settings.sound, store.data.settings.volume);
+  const p = PARKS.find((x) => x.id === store.data.park) || PARKS[0];
+  if (!world || p.id !== park.id) loadPark(p); else applyQuality();
+  refreshRider();
+  setSport(sport);
+  thumbs.cache.clear();
+  goMenu();
+  toast(isNew ? `Welcome to Cork9, ${acc.username}! Here are 500 coins to start.` : `Welcome back, ${acc.username}`);
+}
+function signOut() {
+  auth.signOut();
+  showAuth();
+  setAuthTab('in');
+}
 
 // ------------------------------------------------------------------ run flow
 function selectPark(p) {
@@ -339,11 +644,11 @@ function startRun() {
   overlay('gondolaUI', false);
   world.introCabin.visible = false;
   show(null);
-  ['replayUI'].forEach((o) => overlay(o, false));
+  overlay('replayUI', false);
   overlay('hud', true);
   overlay('touch', document.body.classList.contains('touch'));
   player.resetRun(0, world.startZ, 0);
-  player.settings.invertFlip = store.data.settings.invertFlip;
+  applyPlayerSettings();
   riderModel.root.visible = true;
   runTime = 0; acc = 0; recording = []; recNext = 0; finishTimer = 0;
   ghostFrames = store.data.settings.ghost ? store.ghost(park.id, sport) : null;
@@ -351,6 +656,7 @@ function startRun() {
   ghostModel.root.visible = !!ghostFrames;
   $('#progGhost').style.display = ghostFrames ? 'block' : 'none';
   $('#trickFeed').innerHTML = '';
+  trails.clear();
   camDir.set(0, 0, 1);
   snapCamera();
   state = 'play';
@@ -372,10 +678,10 @@ function resume() {
 $('#pauseBtn').addEventListener('click', pause);
 $('#resumeBtn').addEventListener('click', resume);
 $('#restartBtn').addEventListener('click', () => { show(null); startRun(); });
+$('#pauseSettings').addEventListener('click', () => { overlay('hud', false); overlay('touch', false); goScreen('settings'); });
 $('#pauseParks').addEventListener('click', () => { overlay('hud', false); overlay('touch', false); goScreen('parks'); });
 $('#pauseMenu').addEventListener('click', goMenu);
 
-let finishAt = 0;
 function finishRun() {
   state = 'finishing';
   finishTimer = 0;
@@ -388,18 +694,25 @@ function showResults() {
   state = 'results';
   overlay('hud', false); overlay('touch', false);
   ghostModel.root.visible = false;
+  trails.clear();
   const s = player.stats;
   const score = player.score;
   const prevBest = store.best(park.id, sport);
-  const entry = { name: store.data.name, score, time: runTime, date: Date.now() };
+  const entry = { name: account.username, score, time: runTime, date: Date.now() };
   const rank = store.addRun(park.id, sport, entry);
   const pb = score > prevBest && score > 0;
   if (pb || !store.ghost(park.id, sport)) store.setGhost(park.id, sport, recording);
+  const coins = Math.round(score / 10) + 50 + (pb && prevBest ? 250 : 0);
+  store.data.coins += coins;
+  const st = store.data.stats;
+  st.runs++; st.tricks += s.tricks + s.rails; st.airtime += s.airtime; st.bestScore = Math.max(st.bestScore, score);
+  store.save();
   lastResult = { frames: recording.slice() };
   $('#resPark').textContent = `${park.name} · ${sport === 'ski' ? 'Skis' : 'Snowboard'}`;
   $('#resScore').textContent = fmt(score);
   $('#resPB').textContent = prevBest ? 'New personal best' : 'First run logged';
   $('#resPB').classList.toggle('show', pb);
+  $('#resCoins').innerHTML = `<span class="coin"></span>+${fmt(coins)} coins${pb && prevBest ? ' (includes 250 personal-best bonus)' : ''}`;
   const stat = (k, v) => `<div><small>${k}</small><b>${v}</b></div>`;
   $('#resStats').innerHTML = [
     stat('Time', fmtTime(runTime)),
@@ -407,7 +720,7 @@ function showResults() {
     stat('Tricks landed', s.tricks + s.rails),
     stat('Total air', s.airtime.toFixed(1) + ' s'),
     stat('Biggest air', s.bestAir.toFixed(2) + ' s'),
-    stat('Top speed', Math.round(s.topSpeed * 3.6) + ' km/h'),
+    stat('Top speed', speedText(s.topSpeed)),
     stat('Rail distance', s.railDist.toFixed(0) + ' m'),
     stat('Bails', s.bails),
   ].join('');
@@ -417,6 +730,7 @@ function showResults() {
   renderRiderCard();
 }
 $('#againBtn').addEventListener('click', () => { show(null); startRun(); });
+$('#resShop').addEventListener('click', () => goScreen('shop'));
 $('#resParks').addEventListener('click', () => goScreen('parks'));
 $('#resMenu').addEventListener('click', goMenu);
 $('#replayBtn').addEventListener('click', () => startReplay(lastResult && lastResult.frames));
@@ -431,30 +745,28 @@ function startReplay(frames) {
   state = 'replay';
   show(null);
   overlay('replayUI', true);
+  trails.clear();
 }
 $('#rpPlay').addEventListener('click', () => { replay.playing = !replay.playing; $('#rpPlay').textContent = replay.playing ? '❚❚' : '▶'; });
 $('#rpSpeed').addEventListener('click', () => { replay.speed = replay.speed === 1 ? 0.5 : replay.speed === 0.5 ? 0.25 : 1; $('#rpSpeed').textContent = replay.speed + '×'; });
 $('#rpCam').addEventListener('click', () => { replay.cam = (replay.cam + 1) % 2; $('#rpCam').textContent = replay.cam ? 'Cam: Chase' : 'Cam: Film'; replay.tripodZ = -1e9; });
-$('#rpExit').addEventListener('click', () => { overlay('replayUI', false); showResults2(); });
-$('#rpScrub').addEventListener('input', (e) => { replay.t = (e.target.value / 1000) * replay.end; replay.tripodZ = -1e9; });
-function showResults2() { state = 'results'; show('results'); }
+$('#rpExit').addEventListener('click', () => { overlay('replayUI', false); trails.clear(); state = 'results'; show('results'); });
+$('#rpScrub').addEventListener('input', (e) => { replay.t = (e.target.value / 1000) * replay.end; replay.tripodZ = -1e9; trails.clear(); });
 
-const fr = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), crouch: 0, grab: 0, bail: 0 };
+const fr = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), crouch: 0, grab: 0, bail: 0, air: 0, spin: 0, flip: 0 };
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), rpVel = new THREE.Vector3();
 function sampleFrames(frames, t, out) {
   let lo = 0, hi = frames.length - 1;
   if (t <= frames[0][0]) hi = 0;
   else if (t >= frames[hi][0]) lo = hi;
-  else {
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (frames[m][0] <= t) lo = m; else hi = m; }
-  }
+  else while (hi - lo > 1) { const m = (lo + hi) >> 1; if (frames[m][0] <= t) lo = m; else hi = m; }
   const a = frames[lo], b = frames[hi];
   const f = hi === lo ? 0 : (t - a[0]) / (b[0] - a[0]);
   out.pos.set(a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f);
   qa.set(a[4], a[5], a[6], a[7]); qb.set(b[4], b[5], b[6], b[7]);
   out.quat.slerpQuaternions(qa, qb, f);
   out.crouch = a[8] + (b[8] - a[8]) * f;
-  out.grab = a[9]; out.bail = a[10];
+  out.grab = a[9]; out.bail = a[10]; out.air = a[11] || 0; out.spin = a[12] || 0; out.flip = a[13] || 0;
   return out;
 }
 
@@ -482,11 +794,13 @@ function toast(msg) {
   const t = $('#toast');
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
 }
+function speedText(v) { return store.data.settings.units === 'mph' ? Math.round(v * 2.237) + ' mph' : Math.round(v * 3.6) + ' km/h'; }
 function updateGrabHint() {
   const g = GRAB_NAMES[sport];
   $('#grabHint').innerHTML = `<span><kbd>J</kbd>${g[0]}</span><span><kbd>K</kbd>${g[1]}</span><span><kbd>L</kbd>${g[2]}</span><span><kbd>C</kbd>Camera</span><span><kbd>R</kbd>Restart</span>`;
+  $('#grabHint').style.display = store.data.settings.hints ? '' : 'none';
   $$('[data-touch]').forEach((b) => { const k = b.dataset.touch; if (k !== 'pop') b.textContent = g[+k - 1]; });
 }
 function buildProgressMarks() {
@@ -499,7 +813,7 @@ function buildProgressMarks() {
     m.appendChild(el);
   }
 }
-const hudScore = $('#hudScore'), hudCombo = $('#hudCombo'), hudTime = $('#hudTime'), hudSpeed = $('#hudSpeed'), progDot = $('#progDot'), progGhost = $('#progGhost');
+const hudScore = $('#hudScore'), hudCombo = $('#hudCombo'), hudTime = $('#hudTime'), hudSpeed = $('#hudSpeed'), hudUnit = $('#hudUnit'), progDot = $('#progDot'), progGhost = $('#progGhost');
 function updateHud() {
   hudScore.textContent = fmt(player.score);
   const c = player.combo;
@@ -509,13 +823,16 @@ function updateHud() {
     hudCombo.querySelector('i').style.transform = `scaleX(${clamp(c.timer / 3.2, 0, 1)})`;
   } else hudCombo.classList.remove('show');
   hudTime.textContent = fmtTime(runTime);
-  hudSpeed.textContent = Math.round(player.speed * 3.6);
+  const mph = store.data.settings.units === 'mph';
+  hudSpeed.textContent = Math.round(player.speed * (mph ? 2.237 : 3.6));
+  hudUnit.textContent = mph ? 'mph' : 'km/h';
   progDot.style.top = clamp(player.pos.z / park.length, 0, 1) * 100 + '%';
   const g = player.grab;
   $$('#grabHint span').forEach((s, i) => s.classList.toggle('on', i === g - 1));
 }
 
 // ------------------------------------------------------------------ camera
+const camScale = () => ({ close: 0.78, normal: 1, far: 1.4 })[store.data.settings.camera] || 1;
 function snapCamera() {
   const t = player.com;
   camPos.set(t.x - camDir.x * 6.5, t.y + 2.6, t.z - camDir.z * 6.5);
@@ -523,36 +840,38 @@ function snapCamera() {
   camera.position.copy(camPos);
   camera.lookAt(camLook);
 }
-
-function chaseCamera(dt, target, vel, heading, far = false) {
+let airCam = 0, debugCam = null;
+function chaseCamera(dt, target, vel, heading, inAir) {
   tmpV.set(vel.x, 0, vel.z);
   if (tmpV.lengthSq() < 1) tmpV.set(Math.sin(heading), 0, Math.cos(heading));
   tmpV.normalize();
   camDir.lerp(tmpV, 1 - Math.exp(-2.8 * dt)).normalize();
-  const mode = far ? 1 : camMode;
-  const dist = mode === 0 ? 6.6 : mode === 1 ? 11 : 4.2;
-  const height = mode === 0 ? 2.5 : mode === 1 ? 5 : 1.4;
+  airCam += ((inAir ? 1 : 0) - airCam) * (1 - Math.exp(-(inAir ? 2.5 : 1.5) * dt));
+  const sc = camScale();
+  const dist = (camMode === 0 ? 6.6 : camMode === 1 ? 11 : 4.2) * sc * (1 + airCam * 0.3);
+  const height = (camMode === 0 ? 2.5 : camMode === 1 ? 5 : 1.4) * sc + airCam * 1.2;
   tmpV2.set(target.x - camDir.x * dist, target.y + height, target.z - camDir.z * dist);
   const gy = world.height(tmpV2.x, tmpV2.z) + 1.1;
   if (tmpV2.y < gy) tmpV2.y = gy;
   camPos.lerp(tmpV2, 1 - Math.exp(-7 * dt));
   if (camPos.y < gy) camPos.y = gy;
   camera.position.copy(camPos);
-  tmpV2.set(target.x + camDir.x * 3, target.y + 0.4, target.z + camDir.z * 3);
+  if (shake > 0.001) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake *= Math.exp(-6 * dt); }
+  const ahead = 3 * (1 - airCam * 0.7);
+  tmpV2.set(target.x + camDir.x * ahead, target.y + 0.4, target.z + camDir.z * ahead);
   camLook.lerp(tmpV2, 1 - Math.exp(-10 * dt));
   camera.lookAt(camLook);
-  const fov = 60 + clamp(vel.length() * 0.55, 0, 16);
+  const fov = 60 + clamp(vel.length() * 0.55, 0, 16) + airCam * 4;
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-3 * dt));
   camera.updateProjectionMatrix();
 }
 
 function filmCamera(dt, target) {
-  // fixed "tripod" shots along the course
-  if (target.z > replay.tripodZ + 6 || target.z < replay.tripodZ - 60) {
-    const seg = Math.floor(target.z / 42);
-    const z = (seg + 1) * 42 + 6;
+  if (target.z > replay.tripodZ + 6 || target.z < replay.tripodZ - 70) {
+    const seg = Math.floor(target.z / 45);
+    const z = (seg + 1) * 45 + 8;
     const side = seg % 2 ? 1 : -1;
-    const x = clamp(target.x + side * (10 + (seg % 3) * 3), -park.halfW + 2, park.halfW - 2);
+    const x = clamp(target.x + side * (11 + (seg % 3) * 3), -park.halfW + 2, park.halfW - 2);
     replay.tripod.set(x, world.height(x, z) + 3 + (seg % 4), z);
     replay.tripodZ = z;
   }
@@ -564,19 +883,19 @@ function filmCamera(dt, target) {
 }
 
 const startTarget = new THREE.Vector3();
-function menuCamera(dt, locker) {
+function menuCamera(dt, mode) {
+  const locker = mode === 'locker' || mode === 'shop';
   menuAngle += dt * (locker ? 0.25 : 0.12);
   const t = player.com;
-  const r = locker ? 3.6 : 6.5;
-  const a = locker ? Math.sin(menuAngle) * 0.9 : Math.PI * 0.74 + Math.sin(menuAngle * 1.6) * 0.35; // uphill side, looking down the park
-  camera.position.set(t.x + Math.sin(a) * r, t.y + (locker ? 0.5 : 0.9), t.z + Math.cos(a) * r);
+  const r = locker ? 3.4 : 6.5;
+  const a = locker ? Math.sin(menuAngle) * 0.8 : Math.PI * 0.74 + Math.sin(menuAngle * 1.6) * 0.35;
+  camera.position.set(t.x + Math.sin(a) * r, t.y + (locker ? 0.45 : 0.9), t.z + Math.cos(a) * r);
   startTarget.copy(t);
-  if (innerWidth > 700) {
-    // keep the rider on the right side of the screen, away from the menu
+  if (innerWidth > 760) {
     tmpV.set(Math.cos(a), 0, -Math.sin(a));
-    startTarget.addScaledVector(tmpV, locker ? -1.2 : -2.4);
+    startTarget.addScaledVector(tmpV, locker ? -1.25 : -2.4);
   } else startTarget.y -= locker ? 1.1 : 1.4;
-  camera.lookAt(startTarget.x, startTarget.y + (locker ? -0.1 : 1.1), startTarget.z);
+  camera.lookAt(startTarget.x, startTarget.y + (locker ? -0.15 : 1.1), startTarget.z);
   camera.fov = 55; camera.updateProjectionMatrix();
 }
 
@@ -595,15 +914,16 @@ function gondolaCamera(dt) {
 
 // ------------------------------------------------------------------ main loop
 const FIXED = 1 / 120;
-let last = performance.now();
+let last = performance.now(), clock = 0;
 const idleInput = { steer: 0, flip: 0, tuck: false, brake: false, jump: false, jumpPressed: false, grab: 0 };
 
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  clock += dt;
+  sky.uniforms.time.value = clock;
 
-  // global keys
   if (input.hit('Escape')) { if (state === 'play') pause(); else if (state === 'paused') resume(); }
   if (input.hit('KeyF') && state === 'gondola') startRun();
   if (input.hit('KeyR') && (state === 'play' || state === 'paused' || state === 'finishing')) { show(null); startRun(); }
@@ -626,7 +946,7 @@ function frame(now) {
         if (runTime >= recNext) {
           recNext += 1 / 30;
           const c = player.com, q = player.viewQuat;
-          recording.push([runTime, c.x, c.y, c.z, q.x, q.y, q.z, q.w, player.crouch, player.grab, player.mode === 'bail' ? 1 : 0]);
+          recording.push([runTime, c.x, c.y, c.z, q.x, q.y, q.z, q.w, player.crouch, player.grab, player.mode === 'bail' ? 1 : 0, player.mode === 'air' ? 1 : 0, player.mode === 'air' ? player.spinRate || 0 : 0, player.mode === 'air' ? player.flipRate || 0 : 0]);
         }
       }
     }
@@ -634,27 +954,28 @@ function frame(now) {
       finishTimer += dt;
       if (finishTimer > 2.2 || performance.now() - finishAt > 3000) showResults();
     }
+    const inAir = player.mode === 'air';
     riderModel.root.position.copy(player.com);
     riderModel.root.quaternion.copy(player.viewQuat);
-    riderModel.update({ crouch: player.crouch, grab: player.grab, bail: player.mode === 'bail', t: player.time }, dt);
+    riderModel.update({ crouch: player.crouch, grab: player.grab, bail: player.mode === 'bail', t: player.time, air: inAir, spin: inAir ? player.spinRate || 0 : 0, flip: inAir ? player.flipRate || 0 : 0 }, dt);
+    trails.update(dt, store.data.settings.trails && inAir && player.airTime > 0.15, riderModel, 1);
 
-    // ghost
     if (state === 'play' && ghostFrames) {
       if (runTime <= ghostEnd) {
         sampleFrames(ghostFrames, runTime, fr);
         ghostModel.root.visible = true;
         ghostModel.root.position.copy(fr.pos);
         ghostModel.root.quaternion.copy(fr.quat);
-        ghostModel.update({ crouch: fr.crouch, grab: fr.grab, bail: fr.bail, t: runTime }, dt);
+        ghostModel.update({ crouch: fr.crouch, grab: fr.grab, bail: fr.bail, t: runTime, air: fr.air, spin: fr.spin, flip: fr.flip }, dt);
         progGhost.style.top = clamp(fr.pos.z / park.length, 0, 1) * 100 + '%';
       } else ghostModel.root.visible = false;
     }
 
     if (player.spraying > 0 && player.mode === 'ground') spray.emit(player.pos, player.vel, Math.ceil(player.spraying * 3), 2.5, 1.6);
-    if (state === 'results') menuCamera(dt, false);
-    else chaseCamera(dt, player.com, player.vel, player.heading);
+    if (state === 'results') menuCamera(dt, 'menu');
+    else chaseCamera(dt, player.com, player.vel, player.heading, inAir);
     if (state === 'play') updateHud();
-    sfx.update(player.speed, player.spraying, player.mode === 'air');
+    sfx.update(player.speed, player.spraying, inAir);
   } else if (state === 'paused') {
     // frozen
   } else if (state === 'replay') {
@@ -663,30 +984,31 @@ function frame(now) {
     sampleFrames(replay.frames, replay.t, fr);
     riderModel.root.position.copy(fr.pos);
     riderModel.root.quaternion.copy(fr.quat);
-    riderModel.update({ crouch: fr.crouch, grab: fr.grab, bail: fr.bail, t: replay.t }, dt);
+    riderModel.update({ crouch: fr.crouch, grab: fr.grab, bail: fr.bail, t: replay.t, air: fr.air, spin: fr.spin, flip: fr.flip }, dt);
+    trails.update(dt, store.data.settings.trails && fr.air > 0.5, riderModel, 1);
     $('#rpScrub').value = Math.round((replay.t / replay.end) * 1000);
     if (replay.cam === 0) filmCamera(dt, fr.pos);
     else {
       sampleFrames(replay.frames, Math.max(0, replay.t - 0.1), { pos: tmpV2, quat: tmpQ });
       rpVel.copy(fr.pos).sub(tmpV2).multiplyScalar(10);
-      chaseCamera(dt, fr.pos, rpVel, 0);
+      chaseCamera(dt, fr.pos, rpVel, 0, fr.air > 0.5);
     }
   } else if (state === 'gondola') {
     gondolaCamera(dt);
     riderModel.update({ crouch: 0.2, grab: 0, bail: false, t: now / 1000, idle: true }, dt);
   } else if (world && player) {
-    // menus: rider idles at the top of the park
     riderModel.root.position.copy(player.com);
     riderModel.root.quaternion.copy(player.viewQuat);
     riderModel.update({ crouch: 0.2, grab: 0, bail: false, t: now / 1000, idle: true }, dt);
-    menuCamera(dt, state === 'locker');
+    menuCamera(dt, state);
   }
 
   spray.update(dt);
   snowfall.update(dt, camera.position);
-  sky.position.copy(camera.position);
+  if (debugCam) { camera.position.copy(debugCam.p); camera.lookAt(debugCam.l); camera.fov = 40; camera.updateProjectionMatrix(); }
+  sky.mesh.position.copy(camera.position);
   const focus = player ? player.com : camera.position;
-  sun.position.set(focus.x + sunDir.x * 120, focus.y + sunDir.y * 120, focus.z + sunDir.z * 120);
+  sun.position.set(focus.x + sunDir.x * 140, focus.y + sunDir.y * 140, focus.z + sunDir.z * 140);
   sun.target.position.copy(focus);
   renderer.render(scene, camera);
   input.endFrame();
@@ -706,17 +1028,27 @@ function boot() {
   const touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
   document.body.classList.toggle('touch', touch);
   input.bindTouch();
-  loadPark(park);
-  setSport(sport);
-  renderRiderCard();
-  goMenu();
-  requestAnimationFrame((t) => { last = t; frame(t); });
+  setupGoogle();
+  const acc0 = auth.current();
+  if (acc0) { onSignedIn(acc0); return; }
+  loadPark(PARKS[0]);
+  refreshRider();
+  showAuth();
+  setAuthTab('up');
 }
+
+function startLoop() { requestAnimationFrame((t) => { last = t; frame(t); }); }
 
 try {
   boot();
-  window.__cork9 = { snap: snapCamera, get player() { return player; }, get world() { return world; }, get state() { return state; }, startRun, selectPark, PARKS, input };
+  startLoop();
+  window.__cork9 = {
+    snap: snapCamera, get player() { return player; }, get world() { return world; }, get state() { return state; },
+    get store() { return store; }, startRun, selectPark, PARKS, input, goScreen,
+    setCam(x, y, z, look) { debugCam = x === null ? null : { p: new THREE.Vector3(x, y, z), l: look.clone() }; },
+  };
 } catch (err) {
   console.error(err);
+  $('#loading').classList.add('show');
   $('#loadMsg').textContent = 'Could not start the game: ' + err.message + '. Your browser needs WebGL.';
 }

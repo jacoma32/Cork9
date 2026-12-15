@@ -1,6 +1,6 @@
 // Small procedural sound engine: wind, edge carving, landings, tricks, bails.
 export class Sfx {
-  constructor() { this.ctx = null; this.enabled = true; }
+  constructor() { this.ctx = null; this.enabled = true; this.vol = 0.8; }
 
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -13,7 +13,7 @@ export class Sfx {
     let last = 0;
     for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5 + w * 0.15; }
     this.master = ctx.createGain();
-    this.master.gain.value = this.enabled ? 0.8 : 0;
+    this.master.gain.value = this.enabled ? this.vol : 0;
     this.master.connect(ctx.destination);
     const loop = (type, freq, q) => {
       const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
@@ -26,9 +26,10 @@ export class Sfx {
     this.carve = loop('highpass', 1800, 0.5);
   }
 
-  setEnabled(on) {
+  setEnabled(on, vol = this.vol) {
     this.enabled = on;
-    if (this.master) this.master.gain.setTargetAtTime(on ? 0.8 : 0, this.ctx.currentTime, 0.05);
+    this.vol = vol;
+    if (this.master) this.master.gain.setTargetAtTime(on ? vol : 0, this.ctx.currentTime, 0.05);
   }
 
   update(speed, carve, air) {

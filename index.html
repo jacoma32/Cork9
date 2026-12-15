@@ -30,6 +30,47 @@
       <p class="muted" id="loadMsg">Grooming the slopes…</p>
     </section>
 
+    <!-- sign in / sign up -->
+    <section id="auth" class="screen">
+      <div class="auth-card panel">
+        <div class="logo">CORK<b>9</b></div>
+        <p class="tagline small">Freeski &amp; snowboard park sessions</p>
+        <div class="seg wide" id="authTabs">
+          <button data-tab="in" class="on">Sign in</button>
+          <button data-tab="up">Sign up</button>
+        </div>
+        <form id="signInForm" autocomplete="on">
+          <label class="field"><span>Username or email</span><input name="login" autocomplete="username" required /></label>
+          <label class="field"><span>Password</span>
+            <div class="pw"><input name="password" type="password" autocomplete="current-password" required /><button type="button" class="eye" aria-label="Show password"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5C6.5 5 2.7 9.2 1.5 12c1.2 2.8 5 7 10.5 7s9.3-4.2 10.5-7C21.3 9.2 17.5 5 12 5zm0 11.5a4.5 4.5 0 110-9 4.5 4.5 0 010 9zm0-2.5a2 2 0 100-4 2 2 0 000 4z" fill="currentColor"/><path class="slash" d="M3 3l18 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
+          </label>
+          <div class="auth-err" role="alert"></div>
+          <button class="btn primary full" type="submit"><span>Sign in</span></button>
+          <p class="swap">New to Cork9? <a href="#" data-switch="up">Create an account</a></p>
+        </form>
+        <form id="signUpForm" autocomplete="on" hidden>
+          <label class="field"><span>Username</span><input name="username" autocomplete="username" maxlength="16" required /></label>
+          <label class="field"><span>Email</span><input name="email" type="email" autocomplete="email" required /></label>
+          <label class="field"><span>Password</span>
+            <div class="pw"><input name="password" type="password" autocomplete="new-password" minlength="6" required /><button type="button" class="eye" aria-label="Show password"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5C6.5 5 2.7 9.2 1.5 12c1.2 2.8 5 7 10.5 7s9.3-4.2 10.5-7C21.3 9.2 17.5 5 12 5zm0 11.5a4.5 4.5 0 110-9 4.5 4.5 0 010 9zm0-2.5a2 2 0 100-4 2 2 0 000 4z" fill="currentColor"/><path class="slash" d="M3 3l18 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
+          </label>
+          <div class="auth-err" role="alert"></div>
+          <button class="btn primary full" type="submit"><span>Create account</span></button>
+          <p class="swap">Already have an account? <a href="#" data-switch="in">Sign in</a></p>
+        </form>
+        <div class="or"><span>or</span></div>
+        <div id="googleBtn"></div>
+        <p class="auth-note" id="googleNote"></p>
+      </div>
+    </section>
+
+    <!-- top bar on menus -->
+    <div id="topbar" class="overlay">
+      <div class="coins"><span class="coin"></span><b id="tbCoins">0</b></div>
+      <div class="profile"><i id="tbAvatar"></i><b id="tbName"></b></div>
+      <button id="tbSignOut" class="tb-btn">Sign out</button>
+    </div>
+
     <!-- title -->
     <section id="title" class="screen">
       <div class="title-wrap">
@@ -37,9 +78,10 @@
         <p class="tagline">Freeski &amp; snowboard park sessions. Spin it, flip it, stomp it.</p>
         <nav class="menu">
           <button class="btn primary" data-go="parks"><span>Ride</span><small>Pick a park</small></button>
-          <button class="btn" data-go="locker"><span>Locker</span><small>Rider &amp; gear</small></button>
+          <button class="btn" data-go="shop"><span>Shop</span><small>Skis, boards &amp; gear</small></button>
+          <button class="btn" data-go="locker"><span>Locker</span><small>Rider &amp; equipped gear</small></button>
+          <button class="btn" data-go="settings"><span>Settings</span><small>Account, sound, graphics</small></button>
           <button class="btn" data-go="controls"><span>Controls</span><small>Keys, pad, touch</small></button>
-          <button class="btn" data-go="settings"><span>Settings</span><small>Sound, ghost, graphics</small></button>
         </nav>
       </div>
       <div class="rider-card" id="riderCard"></div>
@@ -58,6 +100,23 @@
       <div class="park-list" id="parkList"></div>
     </section>
 
+    <!-- shop -->
+    <section id="shop" class="screen">
+      <div class="panel shop-panel">
+        <header class="head">
+          <button class="back" data-go="title">‹ Back</button>
+          <h2>Shop</h2>
+          <div class="coins big"><span class="coin"></span><b id="shopCoins">0</b></div>
+        </header>
+        <div class="tabs" id="shopTabs"></div>
+        <div class="shop-body">
+          <div class="shop-grid" id="shopGrid"></div>
+          <aside class="shop-side" id="shopStats"></aside>
+        </div>
+        <p class="muted small">Earn coins by finishing runs: the higher your score, the more you earn. Better gear costs more and boosts your stats more.</p>
+      </div>
+    </section>
+
     <!-- locker -->
     <section id="locker" class="screen">
       <div class="panel locker-panel">
@@ -65,10 +124,6 @@
           <button class="back" data-go="title">‹ Done</button>
           <h2>Locker</h2>
         </header>
-        <label class="field">
-          <span>Rider name</span>
-          <input id="riderName" maxlength="14" autocomplete="off" spellcheck="false" />
-        </label>
         <div class="field">
           <span>Ride on</span>
           <div class="seg" id="sportSeg2">
@@ -77,7 +132,7 @@
           </div>
         </div>
         <div id="swatches"></div>
-        <button class="btn small ghost-btn" id="randomLook">Randomize look</button>
+        <button class="btn small ghost-btn" id="randomLook">Randomize colors</button>
       </div>
     </section>
 
@@ -127,6 +182,7 @@
               <li><span>Land with your skis lined up with the way you're moving, forwards or switch.</span></li>
               <li><span>Chain tricks within 3 seconds to build a combo multiplier, up to ×5.</span></li>
               <li><span>A combo is banked when it times out. Bail and you lose it.</span></li>
+              <li><span>Every finished run earns coins for the shop.</span></li>
             </ul>
             <h3>Gamepad</h3>
             <ul class="keys">
@@ -143,16 +199,41 @@
 
     <!-- settings -->
     <section id="settings" class="screen">
-      <div class="panel">
+      <div class="panel settings-panel">
         <header class="head">
           <button class="back" data-go="title">‹ Back</button>
           <h2>Settings</h2>
         </header>
-        <label class="toggle"><input type="checkbox" data-set="sound" /><span>Sound</span></label>
-        <label class="toggle"><input type="checkbox" data-set="ghost" /><span>Race your best-run ghost</span></label>
-        <label class="toggle"><input type="checkbox" data-set="shadows" /><span>Shadows (turn off for speed)</span></label>
-        <label class="toggle"><input type="checkbox" data-set="invertFlip" /><span>Swap flip keys (W = back flip)</span></label>
-        <button class="btn small ghost-btn" id="resetScores">Clear my scores &amp; ghosts</button>
+        <div class="set-grid">
+          <div class="set-group">
+            <h3>Account</h3>
+            <label class="field"><span>Username</span><div class="row-in"><input id="setUser" maxlength="16" /><button class="tb-btn" id="setUserSave">Save</button></div></label>
+            <p class="muted small" id="setEmail"></p>
+            <button class="btn small ghost-btn" id="setSignOut">Sign out</button>
+          </div>
+          <div class="set-group">
+            <h3>Gameplay</h3>
+            <label class="opt"><span>Camera distance</span><select data-set="camera"><option value="close">Close</option><option value="normal">Normal</option><option value="far">Far</option></select></label>
+            <label class="opt"><span>Speed units</span><select data-set="units"><option value="kmh">km/h</option><option value="mph">mph</option></select></label>
+            <label class="toggle"><input type="checkbox" data-set="invertFlip" /><span>Swap flip keys (W = back flip)</span></label>
+            <label class="toggle"><input type="checkbox" data-set="ghost" /><span>Race your best-run ghost</span></label>
+            <label class="toggle"><input type="checkbox" data-set="hints" /><span>Show control hints</span></label>
+          </div>
+          <div class="set-group">
+            <h3>Graphics</h3>
+            <label class="opt"><span>Quality</span><select data-set="quality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+            <label class="toggle"><input type="checkbox" data-set="shadows" /><span>Shadows</span></label>
+            <label class="toggle"><input type="checkbox" data-set="trails" /><span>Trick trails</span></label>
+            <label class="toggle"><input type="checkbox" data-set="shake" /><span>Camera shake on landings</span></label>
+          </div>
+          <div class="set-group">
+            <h3>Sound</h3>
+            <label class="toggle"><input type="checkbox" data-set="sound" /><span>Sound effects</span></label>
+            <label class="opt"><span>Volume</span><input type="range" min="0" max="1" step="0.05" data-set="volume" /></label>
+            <h3>Data</h3>
+            <button class="btn small ghost-btn" id="resetScores">Clear my scores &amp; ghosts</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -171,7 +252,7 @@
       </div>
       <div class="hud-right">
         <div><small>Time</small><b id="hudTime">0:00.0</b></div>
-        <div><small>Speed</small><b id="hudSpeed">0</b><em>km/h</em></div>
+        <div><small>Speed</small><b id="hudSpeed">0</b><em id="hudUnit">km/h</em></div>
       </div>
       <div id="trickFeed"></div>
       <div id="centerMsg"></div>
@@ -187,6 +268,7 @@
         <div class="stack">
           <button class="btn primary" id="resumeBtn">Resume</button>
           <button class="btn" id="restartBtn">Restart run</button>
+          <button class="btn" id="pauseSettings">Settings</button>
           <button class="btn" id="pauseParks">Change park</button>
           <button class="btn" id="pauseMenu">Main menu</button>
         </div>
@@ -201,12 +283,14 @@
           <h2>Run complete</h2>
         </div>
         <div class="res-score"><b id="resScore">0</b><span id="resPB"></span></div>
+        <div class="res-coins" id="resCoins"></div>
         <div class="res-stats" id="resStats"></div>
         <h3>Your best runs</h3>
         <ol class="board" id="resBoard"></ol>
         <div class="row">
           <button class="btn primary" id="againBtn">Ride again</button>
-          <button class="btn" id="replayBtn">Watch replay</button>
+          <button class="btn" id="replayBtn">Replay</button>
+          <button class="btn" id="resShop">Shop</button>
           <button class="btn" id="resParks">Parks</button>
           <button class="btn" id="resMenu">Menu</button>
         </div>
