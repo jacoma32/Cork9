@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Cork9 · Freeski &amp; Snowboard</title>
+  <meta name="description" content="Cork9 is a free 3D freeski and snowboard park game in your browser. Spins, flips, corks, grabs and rails." />
+  <meta name="theme-color" content="#0b1424" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800;1,900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="ui">
+    <!-- loading -->
+    <section id="loading" class="screen show">
+      <div class="logo">CORK<b>9</b></div>
+      <div class="loadbar"><i></i></div>
+      <p class="muted" id="loadMsg">Grooming the slopes…</p>
+    </section>
+
+    <!-- title -->
+    <section id="title" class="screen">
+      <div class="title-wrap">
+        <div class="logo big">CORK<b>9</b></div>
+        <p class="tagline">Freeski &amp; snowboard park sessions. Spin it, flip it, stomp it.</p>
+        <nav class="menu">
+          <button class="btn primary" data-go="parks"><span>Ride</span><small>Pick a park</small></button>
+          <button class="btn" data-go="locker"><span>Locker</span><small>Rider &amp; gear</small></button>
+          <button class="btn" data-go="controls"><span>Controls</span><small>Keys, pad, touch</small></button>
+          <button class="btn" data-go="settings"><span>Settings</span><small>Sound, ghost, graphics</small></button>
+        </nav>
+      </div>
+      <div class="rider-card" id="riderCard"></div>
+    </section>
+
+    <!-- park select -->
+    <section id="parks" class="screen">
+      <header class="head">
+        <button class="back" data-go="title">‹ Back</button>
+        <h2>Pick a park</h2>
+        <div class="seg" id="sportSeg">
+          <button data-sport="ski">Skis</button>
+          <button data-sport="board">Snowboard</button>
+        </div>
+      </header>
+      <div class="park-list" id="parkList"></div>
+    </section>
+
+    <!-- locker -->
+    <section id="locker" class="screen">
+      <div class="panel locker-panel">
+        <header class="head">
+          <button class="back" data-go="title">‹ Done</button>
+          <h2>Locker</h2>
+        </header>
+        <label class="field">
+          <span>Rider name</span>
+          <input id="riderName" maxlength="14" autocomplete="off" spellcheck="false" />
+        </label>
+        <div class="field">
+          <span>Ride on</span>
+          <div class="seg" id="sportSeg2">
+            <button data-sport="ski">Skis</button>
+            <button data-sport="board">Snowboard</button>
+          </div>
+        </div>
+        <div id="swatches"></div>
+        <button class="btn small ghost-btn" id="randomLook">Randomize look</button>
+      </div>
+    </section>
+
+    <!-- controls -->
+    <section id="controls" class="screen">
+      <div class="panel wide">
+        <header class="head">
+          <button class="back" data-go="title">‹ Back</button>
+          <h2>Controls</h2>
+        </header>
+        <div class="controls-grid">
+          <div>
+            <h3>On the snow</h3>
+            <ul class="keys">
+              <li><kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd><span>Turn / carve</span></li>
+              <li><kbd>W</kbd><span>Tuck for speed</span></li>
+              <li><kbd>S</kbd><span>Brake / skid</span></li>
+              <li><kbd>Space</kbd><span>Hold to load, release to pop. Release right at the lip for extra height.</span></li>
+            </ul>
+            <h3>On rails &amp; boxes</h3>
+            <ul class="keys">
+              <li><span>Ride straight off the little on-ramp, or ollie onto the rail from the air.</span></li>
+              <li><kbd>Space</kbd><span>Pop off the rail</span></li>
+              <li><span>Spin 90° before you lock on to boardslide / rail slide for more points.</span></li>
+            </ul>
+          </div>
+          <div>
+            <h3>In the air</h3>
+            <ul class="keys">
+              <li><kbd>A</kbd><kbd>D</kbd><span>Spin left / right</span></li>
+              <li><kbd>W</kbd><kbd>S</kbd><span>Front flip / back flip</span></li>
+              <li><span>Spin + flip together = corks, rodeos and mistys</span></li>
+              <li><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd><span>Grabs (also <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>). Hold longer for more points.</span></li>
+              <li><span>Let go of the keys and your rider straightens out for the landing.</span></li>
+            </ul>
+            <h3>Other</h3>
+            <ul class="keys">
+              <li><kbd>R</kbd><span>Restart the run</span></li>
+              <li><kbd>C</kbd><span>Change camera</span></li>
+              <li><kbd>Esc</kbd><span>Pause</span></li>
+              <li><kbd>F</kbd><span>Skip the gondola ride</span></li>
+            </ul>
+          </div>
+          <div>
+            <h3>Scoring</h3>
+            <ul class="keys">
+              <li><span>Land with your skis lined up with the way you're moving, forwards or switch.</span></li>
+              <li><span>Chain tricks within 3 seconds to build a combo multiplier, up to ×5.</span></li>
+              <li><span>A combo is banked when it times out. Bail and you lose it.</span></li>
+            </ul>
+            <h3>Gamepad</h3>
+            <ul class="keys">
+              <li><span>Left stick: turn, spin, flip · A: pop · X / Y / B: grabs · RT: tuck · LT: brake · Start: pause</span></li>
+            </ul>
+            <h3>Touch</h3>
+            <ul class="keys">
+              <li><span>Left stick to steer, spin and flip. Buttons on the right to pop and grab.</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- settings -->
+    <section id="settings" class="screen">
+      <div class="panel">
+        <header class="head">
+          <button class="back" data-go="title">‹ Back</button>
+          <h2>Settings</h2>
+        </header>
+        <label class="toggle"><input type="checkbox" data-set="sound" /><span>Sound</span></label>
+        <label class="toggle"><input type="checkbox" data-set="ghost" /><span>Race your best-run ghost</span></label>
+        <label class="toggle"><input type="checkbox" data-set="shadows" /><span>Shadows (turn off for speed)</span></label>
+        <label class="toggle"><input type="checkbox" data-set="invertFlip" /><span>Swap flip keys (W = back flip)</span></label>
+        <button class="btn small ghost-btn" id="resetScores">Clear my scores &amp; ghosts</button>
+      </div>
+    </section>
+
+    <!-- gondola -->
+    <div id="gondolaUI" class="overlay">
+      <div class="park-banner"><small>Riding up</small><b id="gondolaPark"></b><em id="gondolaTag"></em></div>
+      <div class="skip">Press <kbd>F</kbd> or tap to skip</div>
+    </div>
+
+    <!-- HUD -->
+    <div id="hud" class="overlay">
+      <div class="hud-score">
+        <small>Score</small>
+        <div id="hudScore">0</div>
+        <div id="hudCombo" class="combo"><span></span><i></i></div>
+      </div>
+      <div class="hud-right">
+        <div><small>Time</small><b id="hudTime">0:00.0</b></div>
+        <div><small>Speed</small><b id="hudSpeed">0</b><em>km/h</em></div>
+      </div>
+      <div id="trickFeed"></div>
+      <div id="centerMsg"></div>
+      <div class="progress"><div id="progMarks"></div><i id="progDot"></i><b id="progGhost"></b></div>
+      <div id="grabHint" class="grabs"></div>
+      <button id="pauseBtn" class="pause-btn" aria-label="Pause">❚❚</button>
+    </div>
+
+    <!-- pause -->
+    <section id="pause" class="screen dim">
+      <div class="panel center">
+        <h2>Paused</h2>
+        <div class="stack">
+          <button class="btn primary" id="resumeBtn">Resume</button>
+          <button class="btn" id="restartBtn">Restart run</button>
+          <button class="btn" id="pauseParks">Change park</button>
+          <button class="btn" id="pauseMenu">Main menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- results -->
+    <section id="results" class="screen dim">
+      <div class="panel results">
+        <div class="res-head">
+          <small id="resPark"></small>
+          <h2>Run complete</h2>
+        </div>
+        <div class="res-score"><b id="resScore">0</b><span id="resPB"></span></div>
+        <div class="res-stats" id="resStats"></div>
+        <h3>Your best runs</h3>
+        <ol class="board" id="resBoard"></ol>
+        <div class="row">
+          <button class="btn primary" id="againBtn">Ride again</button>
+          <button class="btn" id="replayBtn">Watch replay</button>
+          <button class="btn" id="resParks">Parks</button>
+          <button class="btn" id="resMenu">Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- replay -->
+    <div id="replayUI" class="overlay">
+      <div class="replay-tag">● REPLAY</div>
+      <div class="replay-bar">
+        <button id="rpPlay">❚❚</button>
+        <input type="range" id="rpScrub" min="0" max="1000" value="0" />
+        <button id="rpSpeed">1×</button>
+        <button id="rpCam">Cam: Film</button>
+        <button id="rpExit">Exit</button>
+      </div>
+    </div>
+
+    <!-- touch -->
+    <div id="touch" class="overlay">
+      <div id="stick"><i></i></div>
+      <div class="tbtns">
+        <button data-touch="1" class="tb g">G1</button>
+        <button data-touch="2" class="tb g">G2</button>
+        <button data-touch="3" class="tb g">G3</button>
+        <button data-touch="pop" class="tb pop">POP</button>
+      </div>
+    </div>
+
+    <div id="toast"></div>
+  </div>
+
+  <noscript>Cork9 needs JavaScript and WebGL to run.</noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
