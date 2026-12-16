@@ -76,7 +76,12 @@
       <div class="home">
         <div class="logo home-logo">CORK<b>9</b></div>
         <p class="tagline">Freeski &amp; snowboard park sessions</p>
-        <button class="btn primary ride-btn" data-go="parks"><span>Ride</span><small>9 courses · skis or snowboard</small></button>
+        <button class="btn primary ride-btn" data-go="parks"><span>Ride</span><small>12 courses · skis or snowboard</small></button>
+        <nav class="home-online">
+          <button class="tile online" data-go="mp"><i>👥</i><span>Multiplayer</span></button>
+          <button class="tile online" data-go="ranked"><i>🏆</i><span>Ranked</span></button>
+          <button class="tile online" data-go="leaders"><i>📊</i><span>Leaders</span></button>
+        </nav>
         <nav class="home-grid">
           <button class="tile" data-go="shop"><i>🛒</i><span>Shop</span></button>
           <button class="tile" data-go="locker"><i>🎿</i><span>Locker</span></button>
@@ -98,6 +103,73 @@
         </div>
       </header>
       <div class="park-list" id="parkList"></div>
+    </section>
+
+    <!-- multiplayer -->
+    <section id="mp" class="screen">
+      <header class="head">
+        <button class="back" id="mpBack">‹ Back</button>
+        <h2>Multiplayer</h2>
+      </header>
+      <div class="mp-wrap">
+        <div class="panel mp-join" id="mpJoin">
+          <p class="muted">Race friends on the same course. Everyone rides at the same time and sees the others as ghosts, so you can't crash into each other. Highest score wins.</p>
+          <button class="btn primary big" id="mpCreate">Create a room</button>
+          <div class="or"><span>or join with a code</span></div>
+          <form id="mpJoinForm" class="code-row">
+            <input id="mpCode" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" />
+            <button class="btn" type="submit">Join</button>
+          </form>
+          <p class="err" id="mpErr"></p>
+        </div>
+        <div class="panel lobby" id="mpLobby" hidden>
+          <div class="lobby-code"><small>Room code</small><b id="lobbyCode">-----</b><button class="btn small" id="lobbyCopy">Copy</button></div>
+          <div class="lobby-park" id="lobbyPark"></div>
+          <label class="lobby-pick" id="lobbyPickWrap">Course
+            <select id="lobbyPick"></select>
+          </label>
+          <h3>Riders <span id="lobbyCount"></span></h3>
+          <ul class="lobby-list" id="lobbyList"></ul>
+          <div class="seg" id="lobbySport"><button data-lsport="ski">Skis</button><button data-lsport="board">Snowboard</button></div>
+          <p class="muted" id="lobbyNote"></p>
+          <div class="row">
+            <button class="btn primary" id="lobbyStart">Start race</button>
+            <button class="btn" id="lobbyLeave">Leave room</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ranked -->
+    <section id="ranked" class="screen">
+      <header class="head">
+        <button class="back" id="rkBack">‹ Back</button>
+        <h2>Ranked</h2>
+      </header>
+      <div class="panel ranked">
+        <div class="rank-badge" id="rkBadge"></div>
+        <p class="muted">You're matched 1-on-1 with a rider near your rating. You both ride the same random course at the same time, and the higher score wins rating points.</p>
+        <div class="seg" id="rkSport"><button data-rsport="ski">Skis</button><button data-rsport="board">Snowboard</button></div>
+        <button class="btn primary big" id="rkFind">Find match</button>
+        <div class="rk-search" id="rkSearch" hidden><div class="spinner"></div><span id="rkStatus">Searching…</span><button class="btn small" id="rkCancel">Cancel</button></div>
+        <p class="err" id="rkErr"></p>
+      </div>
+    </section>
+
+    <!-- leaderboards -->
+    <section id="leaders" class="screen">
+      <header class="head">
+        <button class="back" data-go="title">‹ Back</button>
+        <h2>Leaderboards</h2>
+        <div class="seg" id="lbSport"><button data-lbsport="ski">Skis</button><button data-lbsport="board">Snowboard</button></div>
+      </header>
+      <div class="lb-wrap">
+        <nav class="lb-tabs" id="lbTabs"></nav>
+        <div class="panel lb-panel">
+          <h3 id="lbTitle"></h3>
+          <ol class="lb" id="lbList"></ol>
+        </div>
+      </div>
     </section>
 
     <!-- shop -->
@@ -262,6 +334,8 @@
         <div><small>Speed</small><b id="hudSpeed">0</b><em id="hudUnit">km/h</em></div>
       </div>
       <div id="trickFeed"></div>
+      <ol id="standings"></ol>
+      <div id="nameTags"></div>
       <div id="centerMsg"></div>
       <div class="progress"><div id="progMarks"></div><i id="progDot"></i><b id="progGhost"></b></div>
       <div id="balance"><span>Balance</span><b><i></i></b></div>
@@ -292,10 +366,12 @@
         </div>
         <div class="res-score"><b id="resScore">0</b><span id="resPB"></span></div>
         <div class="res-coins" id="resCoins"></div>
+        <div id="resRace" hidden><h3 id="resRaceTitle">Race results</h3><ol class="board race" id="resRaceList"></ol><p class="muted" id="resRaceNote"></p></div>
         <div class="res-stats" id="resStats"></div>
-        <h3>Your best runs</h3>
+        <h3 id="resBoardTitle">Your best runs</h3>
         <ol class="board" id="resBoard"></ol>
         <div class="row">
+          <button class="btn primary" id="lobbyBackBtn" hidden>Back to lobby</button>
           <button class="btn primary" id="againBtn">Ride again</button>
           <button class="btn" id="replayBtn">Replay</button>
           <button class="btn" id="resShop">Shop</button>

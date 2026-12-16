@@ -71,6 +71,7 @@ export class World {
     this.snow = snowTextures();
     this.startZ = -8;
     this.drops = [];
+    this._buildPath();
     this._defineDrops();
     this._defineFeatures();
     this._gondolaPath();
@@ -90,15 +91,63 @@ export class World {
   // ---------------- height functions ----------------
   // the run curves gently left and right; x = cx(z) is the middle of the course
   cx(z) {
-    const p = this.park;
-    if (!p.curve) return 0;
-    const L = p.length;
-    const ramp = smooth(z / 260) * (1 - smooth((z - (L - 200)) / 180));
-    if (ramp <= 0) return 0;
-    return p.curve * ramp * (0.65 * Math.sin(z / 420 + p.seed) + 0.35 * Math.sin(z / 230 + p.seed * 2));
+    const P = this.path;
+    if (!P) return 0;
+    const t = (z - P.z0) / P.step;
+    if (t <= 0) return P.x[0];
+    if (t >= P.x.length - 1) return P.x[P.x.length - 1];
+    const i = Math.floor(t), k = t - i;
+    return P.x[i] + (P.x[i + 1] - P.x[i]) * k;
   }
+  // The run bends hard between features but is dead straight through every jump,
+  // rail and drop (a 250 m kicker can't sit on a curve). Heading changes only in the gaps.
+  _buildPath() {
+    const p = this.park, L = p.length, bend = (p.curve || 0) / 100;
+    const busy = [];
+    for (const def of p.features) {
+      if (def[0] === 'k') { const k = KICKERS[def[1]]; busy.push([def[2] - (k.runIn || 60) * 0.85, def[2] + k.Lt + k.G + k.Ll + 15]); }
+      else if (def[0] === 'd') { const D = def[3] || 4; busy.push([def[1] - 25, def[1] + Math.max(14, D * 4) + 8 + 50]); }
+      else busy.push([def[1] - 15, def[1] + 4.4 + (def[3] || 14) + 10]);
+    }
+    busy.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const b of busy) { const m = merged[merged.length - 1]; if (m && b[0] <= m[1]) m[1] = Math.max(m[1], b[1]); else merged.push([...b]); }
+    const gaps = [];
+    let cur = 120;
+    for (const m of merged) { if (m[0] - cur > 40) gaps.push([cur, m[0]]); cur = Math.max(cur, m[1]); }
+    if (L - 220 - cur > 40) gaps.push([cur, L - 220]);
+    // heading plan: in each gap ease from the current heading to a new one
+    const rng = makeRng(p.seed * 7 + 3);
+    const turns = [];
+    let th = 0, side = rng() < 0.5 ? -1 : 1, x = 0;
+    const R = 170; // tightest turn radius, metres
+    for (let gi = 0; gi < gaps.length; gi++) {
+      const [a, b] = gaps[gi], last = gi === gaps.length - 1;
+      let target = last ? 0 : side * Math.min(0.62, bend * 0.5 * (0.65 + 0.35 * rng()));
+      // steer back toward the middle of the mountain if we've wandered off
+      if (!last && Math.abs(x) > 260 * bend + 60) target = -Math.sign(x) * bend * 0.5;
+      const maxD = (b - a) / R;
+      target = th + Math.max(-maxD, Math.min(maxD, target - th));
+      turns.push([a, b, th, target]);
+      x += Math.tan((th + target) / 2) * (b - a) + Math.tan(target) * 400;
+      th = target; side = -side;
+    }
+    const step = 2, z0 = -420, z1 = L + 320, n = Math.round((z1 - z0) / step) + 1;
+    const X = new Float32Array(n);
+    let xi = 0, ti = 0, heading = 0;
+    for (let i = 0; i < n; i++) {
+      const z = z0 + i * step;
+      while (ti < turns.length && z > turns[ti][1]) { heading = turns[ti][3]; ti++; }
+      let h = heading;
+      if (ti < turns.length && z >= turns[ti][0]) { const [a, b, h0, h1] = turns[ti]; h = h0 + (h1 - h0) * smooth((z - a) / (b - a)); }
+      if (i > 0) xi += Math.tan(h) * step;
+      X[i] = xi;
+    }
+    this.path = { z0, step, x: X };
+  }
+
   // direction of the run at z (radians, 0 = straight down the hill)
-  dir(z) { return Math.atan((this.cx(z + 2) - this.cx(z - 2)) / 4); }
+  dir(z) { return Math.atan((this.cx(z + 3) - this.cx(z - 3)) / 6); }
 
   // jumps sit on stepped terrain: the hill drops away under each landing
   _defineDrops() {
@@ -136,8 +185,10 @@ export class World {
     y += 0.0015 * x * x;
     const ax = Math.abs(x);
     if (ax > p.halfW) {
-      const d = ax - p.halfW;
-      y += 0.0065 * d * d + (this.noise.fbm(x * 0.025, z * 0.025, 4) - 0.3) * Math.min(1, d / 25) * 16;
+      // a snowy shoulder, then the mountain flank rising into ridges
+      const d = ax - p.halfW, wx = x + this.cx(z);
+      const ridge = 1 - Math.abs(this.noise.fbm(wx * 0.006, z * 0.006, 4) * 2 - 1);
+      y += 0.09 * d + 0.0032 * d * d + ridge * ridge * Math.min(1, d / 70) ** 2 * 55 + (this.noise.fbm(wx * 0.03, z * 0.03, 3) - 0.4) * Math.min(1, d / 25) * 9;
     }
     y += 0.35 * Math.sin(x * 0.13 + z * 0.031) * Math.sin(z * 0.057 + x * 0.02);
     return y;

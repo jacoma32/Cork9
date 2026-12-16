@@ -281,10 +281,76 @@ export const PARKS = [
     ],
     glades: [],
   },
+  {
+    id: 'summit', name: 'Summit Couloir', tag: 'High Alpine',
+    desc: 'Starts right under the peak: a narrow, twisting gully between granite walls with cliff drops and XLs.',
+    difficulty: 3, grade: 0.3, length: 3200, halfW: 38, seed: 139, curve: 130,
+    accent: '#f97316', rock: '#55606e', clouds: 0.25, treeDensity: 0.25,
+    light: { sunDir: [-0.3, 0.62, 0.72], sunColor: '#fff6e8', sunInt: 3.1, hemiSky: '#cfe0ff', hemiGround: '#8492a8', hemiInt: 1.0, skyTop: '#16409e', skyHorizon: '#bcd7f5', fog: 0.0003, snow: 0.1, exposure: 1.0 },
+    features: [
+      ['d', 120, 0, 6],
+      ['k', 'L', 300, 0],
+      ['d', 520, 0, 8],
+      ['k', 'XL', 700, 0],
+      ['rail', 950, 0, 34],
+      ['k', 'L', 1050, 0],
+      ['d', 1300, 0, 9],
+      ['k', 'XL', 1480, 0],
+      ['k', 'XXL', 1750, 0],
+      ['d', 2050, 0, 8],
+      ['k', 'XL', 2250, 0],
+      ['k', 'XXL', 2550, 0],
+    ],
+    glades: [],
+  },
+  {
+    id: 'sunset', name: 'Sunset Slopestyle', tag: 'Golden Hour',
+    desc: 'A friendly slopestyle lap in low orange light: flowing rail lines, S and M kickers and one big L to finish.',
+    difficulty: 1, grade: 0.24, length: 3000, halfW: 48, seed: 151, curve: 90,
+    accent: '#fb923c', rock: '#7a5a4a', clouds: 0.5, treeDensity: 1.2,
+    light: { sunDir: [-0.7, 0.16, 0.7], sunColor: '#ffb070', sunInt: 2.6, hemiSky: '#ffc9a0', hemiGround: '#7e6a8a', hemiInt: 0.95, skyTop: '#3d4fa8', skyHorizon: '#ffb27a', fog: 0.0008, snow: 0, exposure: 1.08 },
+    features: [
+      ['rail', 80, -9, 18], ['box', 80, 9, 18],
+      ['k', 'S', 200, 0],
+      ['box', 330, -10, 24], ['rail', 330, 10, 24],
+      ['k', 'S', 420, -13], ['k', 'M', 420, 13],
+      ['rail', 600, 0, 30],
+      ['k', 'M', 700, 0],
+      ['box', 880, -9, 26], ['rail', 880, 9, 26],
+      ['k', 'M', 980, 0],
+      ['rail', 1150, -8, 32], ['rail', 1150, 8, 32],
+      ['k', 'M', 1250, -13], ['k', 'L', 1250, 13],
+      ['box', 1450, 0, 36],
+      ['k', 'L', 1560, 0],
+    ],
+    glades: [[100, 700, 110], [900, 1600, 120]],
+  },
+  {
+    id: 'midnight', name: 'Midnight Express', tag: 'Night Speed Run',
+    desc: 'Floodlit and fast: long straights to tuck, a string of XLs and XXLs, and lamp-lit rails between them.',
+    difficulty: 3, grade: 0.28, length: 4200, halfW: 50, seed: 167, curve: 110,
+    accent: '#22d3ee', rock: '#3a4258', clouds: 0, treeDensity: 1.0, stars: true, lamps: true,
+    light: { sunDir: [-0.4, 0.4, -0.82], sunColor: '#c4d2ff', sunInt: 1.4, hemiSky: '#6d7fb8', hemiGround: '#252c4a', hemiInt: 1.2, skyTop: '#030716', skyHorizon: '#1e2c58', fog: 0.0008, snow: 0.45, exposure: 1.3 },
+    features: [
+      ['k', 'M', 200, 0],
+      ['k', 'L', 420, 0],
+      ['rail', 640, -9, 30], ['box', 640, 9, 30],
+      ['k', 'XL', 760, 0],
+      ['k', 'XL', 1050, 0],
+      ['rail', 1330, 0, 40],
+      ['k', 'XXL', 1450, 0],
+      ['k', 'L', 1760, -14], ['k', 'XL', 1760, 14],
+      ['box', 2050, -9, 32], ['rail', 2050, 9, 32],
+      ['k', 'XXL', 2170, 0],
+      ['k', 'XL', 2480, 0],
+      ['k', 'XXL', 2780, 0],
+    ],
+    glades: [],
+  },
 ];
 
 // Faster speeds need longer courses: stretch every layout down the hill.
-const STRETCH = 1.4;
+const STRETCH = 1.5;
 for (const p of PARKS) {
   p.length = Math.round(p.length * STRETCH);
   for (const f of p.features) { if (f[0] === 'k') f[2] = Math.round(f[2] * STRETCH); else f[1] = Math.round(f[1] * STRETCH); }
@@ -322,7 +388,7 @@ for (const p of PARKS) {
     if (end > p.length - 140) break;
     for (const f of g) setZ(f, Math.round(z));
     kept.push(...g);
-    cursor = end;
+    cursor = end + (p.curve ? 85 : 0); // room to turn between features
   }
   p.features = kept;
 }

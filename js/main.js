@@ -10,6 +10,7 @@ import { Auth, decodeJwt } from './auth.js';
 import { createSky } from './sky.js';
 import { ITEMS, ITEM, CATS, STATS, STAT_LABEL, gearStats } from './shop.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
+import { Online, tier, randomCode } from './online.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -21,6 +22,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const auth = new Auth();
 let store = new Store('guest');
 let account = null;
+let online = null;
+let race = null; // { room, match, ranked, park, startAt, results: Map, sent }
 const input = new Input();
 const sfx = new Sfx();
 
@@ -321,7 +324,7 @@ function setSport(s) {
 }
 
 // ------------------------------------------------------------------ screens
-const MENU_SCREENS = new Set(['title', 'parks', 'locker', 'shop', 'settings', 'controls']);
+const MENU_SCREENS = new Set(['title', 'parks', 'locker', 'shop', 'settings', 'controls', 'mp', 'ranked', 'leaders']);
 function show(id) {
   $$('.screen').forEach((el) => el.classList.toggle('show', el.id === id));
   overlay('topbar', MENU_SCREENS.has(id));
@@ -347,6 +350,9 @@ function goScreen(id) {
   if (id === 'locker') renderLocker();
   if (id === 'settings') renderSettings();
   if (id === 'shop') renderShop();
+  if (id === 'mp') renderMp();
+  if (id === 'ranked') renderRanked();
+  if (id === 'leaders') renderLeaders();
   state = id === 'locker' || id === 'shop' ? id : 'menu';
   show(id);
 }
@@ -386,7 +392,7 @@ function renderParks() {
     el.style.setProperty('--accent', p.accent);
     el.style.setProperty('--sky', `linear-gradient(160deg, ${p.light.skyTop}, ${p.light.skyHorizon})`);
     el.innerHTML = `
-      <div class="park-art"><i></i><i></i><i></i></div>
+      <div class="shot" style="background-image:url('${parkImg(p)}'), var(--sky)"></div>
       <div class="tag">${esc(p.tag)}</div>
       <h3>${esc(p.name)}</h3>
       <div class="diff">${[1, 2, 3].map((i) => `<i class="${i <= p.difficulty ? 'on' : ''}"></i>`).join('')}</div>
@@ -459,6 +465,7 @@ function equip(id) {
   if (it.cat === 'pants') d.look.pants = it.design.color;
   if (it.cat === 'helmet') d.look.helmet = it.design.color;
   if (it.cat === 'goggles') d.look.lens = it.design.color;
+  if (it.cat === 'gloves') d.look.gloves = it.design.color;
   store.save();
   if (it.cat === 'ski' && sport !== 'ski') setSport('ski');
   else if (it.cat === 'board' && sport !== 'board') setSport('board');
@@ -510,11 +517,12 @@ class Thumbs {
       if (it.cat === 'pants') look.pants = it.design.color;
       if (it.cat === 'helmet') look.helmet = it.design.color;
       if (it.cat === 'goggles') look.lens = it.design.color;
+      if (it.cat === 'gloves') look.gloves = it.design.color;
       this.rider.setLook(look);
       this.rider.update({ crouch: 0.1, grab: 0, t: 0 }, 1);
       this.rider.root.rotation.y = 0.5;
       holder.add(this.rider.root);
-      const focus = { jacket: [0, 0.35, 2.4], pants: [0, -0.35, 2.6], helmet: [0, 0.75, 1.0], goggles: [0, 0.73, 0.8] }[it.cat];
+      const focus = { jacket: [0, 0.35, 2.4], pants: [0, -0.35, 2.6], helmet: [0, 0.75, 1.0], goggles: [0, 0.73, 0.8], gloves: [0.28, 0.05, 1.3] }[it.cat];
       cam.position.set(focus[0] + 0.25, focus[1] + 0.05, focus[2]); cam.lookAt(0, focus[1], 0);
     }
     this.r.render(this.scene, cam);
@@ -660,6 +668,8 @@ function setupGoogle() {
 function onSignedIn(acc, isNew = false) {
   account = acc;
   store = new Store(acc.id);
+  store.data.onlineName = acc.username;
+  online = new Online(store);
   sport = store.data.sport;
   sfx.enabled = store.data.settings.sound;
   sfx.setEnabled(store.data.settings.sound, store.data.settings.volume);
@@ -707,10 +717,19 @@ function startRun() {
   applyPlayerSettings();
   riderModel.root.visible = true;
   runTime = 0; acc = 0; recording = []; recNext = 0; finishTimer = 0;
-  ghostFrames = store.data.settings.ghost ? store.ghost(park.id, sport) : null;
-  ghostEnd = ghostFrames && ghostFrames.length ? ghostFrames[ghostFrames.length - 1][0] : 0;
-  ghostModel.root.visible = !!ghostFrames;
-  $('#progGhost').style.display = ghostFrames ? 'block' : 'none';
+  ghostFrames = null; ghostEnd = 0;
+  ghostModel.root.visible = false;
+  $('#progGhost').style.display = 'none';
+  const runId = ++runSerial;
+  if (store.data.settings.ghost && !race) {
+    loadGhost(park.id, sport).then((g) => {
+      if (runId !== runSerial || !g || !g.length) return;
+      ghostFrames = g; ghostEnd = g[g.length - 1][0];
+      $('#progGhost').style.display = 'block';
+    });
+  }
+  $('#standings').classList.toggle('on', !!race);
+  holdUntil = race ? race.startAt : 0;
   $('#trickFeed').innerHTML = '';
   trails.clear();
   tracks.clear();
@@ -718,13 +737,15 @@ function startRun() {
   camDir.set(0, 0, 1);
   snapCamera();
   state = 'play';
-  centerMsg('DROP IN', 'go', 900);
+  if (!race) centerMsg('DROP IN', 'go', 900);
   updateGrabHint();
 }
 
 function pause() {
   if (state !== 'play') return;
   state = 'paused';
+  $('#restartBtn').hidden = !!race; $('#pauseParks').hidden = !!race;
+  $('#pauseMenu').textContent = race ? 'Leave race' : 'Main menu';
   show('pause');
   sfx.silence();
 }
@@ -738,7 +759,7 @@ $('#resumeBtn').addEventListener('click', resume);
 $('#restartBtn').addEventListener('click', () => { show(null); startRun(); });
 $('#pauseSettings').addEventListener('click', () => { overlay('hud', false); overlay('touch', false); goScreen('settings'); });
 $('#pauseParks').addEventListener('click', () => { overlay('hud', false); overlay('touch', false); goScreen('parks'); });
-$('#pauseMenu').addEventListener('click', goMenu);
+$('#pauseMenu').addEventListener('click', () => { if (race) leaveRace(); goMenu(); });
 
 function finishRun() {
   state = 'finishing';
@@ -747,7 +768,7 @@ function finishRun() {
   centerMsg('FINISH', 'go', 1500);
 }
 
-let lastResult = null;
+let lastResult = null, runSerial = 0, holdUntil = 0;
 function showResults() {
   state = 'results';
   overlay('hud', false); overlay('touch', false);
@@ -759,7 +780,8 @@ function showResults() {
   const entry = { name: account.username, score, time: runTime, date: Date.now() };
   const rank = store.addRun(park.id, sport, entry);
   const pb = score > prevBest && score > 0;
-  if (pb || !store.ghost(park.id, sport)) store.setGhost(park.id, sport, recording);
+  if (!race && pb) saveGhost(park.id, sport, recording);
+  else if (!race && !prevBest) saveGhost(park.id, sport, recording);
   const coins = Math.round(score / 60) + 50 + (pb && prevBest ? 250 : 0);
   store.data.coins += coins;
   const st = store.data.stats;
@@ -785,14 +807,373 @@ function showResults() {
   ].join('');
   const board = store.board(park.id, sport);
   $('#resBoard').innerHTML = board.map((e, i) => `<li class="${i === rank ? 'me' : ''}">${esc(e.name)} <small>${fmtTime(e.time)}</small><b>${fmt(e.score)}</b></li>`).join('');
+  const inRace = !!race;
+  $('#resRace').hidden = !inRace;
+  $('#lobbyBackBtn').hidden = !(inRace && !race.ranked);
+  ['againBtn', 'resParks'].forEach((id) => { $('#' + id).hidden = inRace; });
+  if (inRace) raceFinished(score, runTime);
+  else if (online && score > 0) online.submitScore(park.id, sport, score, runTime).catch(() => {});
   show('results');
   renderRiderCard();
 }
 $('#againBtn').addEventListener('click', () => { show(null); startRun(); });
 $('#resShop').addEventListener('click', () => goScreen('shop'));
 $('#resParks').addEventListener('click', () => goScreen('parks'));
-$('#resMenu').addEventListener('click', goMenu);
+$('#resMenu').addEventListener('click', () => { if (race) leaveRace(); goMenu(); });
+$('#lobbyBackBtn').addEventListener('click', () => { const r = race; endRaceView(); race = null; if (r && r.room) { mp.room = r.room; goScreen('mp'); renderLobby(); } else goMenu(); });
 $('#replayBtn').addEventListener('click', () => startReplay(lastResult && lastResult.frames));
+
+// ------------------------------------------------------------------ best-run ghosts (IndexedDB: long runs are too big for localStorage)
+const ghostDb = new Promise((res) => {
+  try {
+    const r = indexedDB.open('cork9', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('ghosts');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => res(null);
+  } catch { res(null); }
+});
+const ghostKey = (pk, sp) => `${account ? account.id : 'guest'}.${pk}.${sp}`;
+async function loadGhost(pk, sp) {
+  const db = await ghostDb;
+  if (!db) return store.ghost(pk, sp);
+  return new Promise((res) => {
+    const r = db.transaction('ghosts').objectStore('ghosts').get(ghostKey(pk, sp));
+    r.onsuccess = () => res(r.result || null);
+    r.onerror = () => res(null);
+  });
+}
+async function saveGhost(pk, sp, frames) {
+  if (!frames || frames.length < 2) return;
+  const packed = frames.map((f) => f.map((v, i) => (i < 4 ? Math.round(v * 100) / 100 : Math.round(v * 1000) / 1000)));
+  const db = await ghostDb;
+  if (!db) { store.setGhost(pk, sp, packed); return; }
+  db.transaction('ghosts', 'readwrite').objectStore('ghosts').put(packed, ghostKey(pk, sp));
+}
+
+// ------------------------------------------------------------------ online: shared helpers
+const mp = { room: null, busy: false };
+function onlineError(e) {
+  const m = String((e && e.message) || e || '');
+  if (/fetch|network|Failed|import|connect|reach/i.test(m)) return "Can't reach the Cork9 servers. Check your internet connection and try again.";
+  return m || 'Something went wrong. Try again.';
+}
+async function onlineMe() {
+  await online.ensure(account.username);
+  return online.refresh();
+}
+function myInfo(extra = {}) {
+  const L = store.data.look;
+  return { name: online.profile ? online.profile.name : account.username, rating: online.me ? online.me.rating : 1000, sport, look: { jacket: L.jacket, pants: L.pants, helmet: L.helmet, trim: L.trim }, ...extra };
+}
+const parkById = (id) => PARKS.find((p) => p.id === id) || PARKS[0];
+const parkImg = (p) => `img/parks/${p.id}.jpg`;
+
+// ------------------------------------------------------------------ multiplayer (room codes)
+function renderMp() {
+  $('#mpErr').textContent = '';
+  const inRoom = !!mp.room;
+  $('#mpJoin').hidden = inRoom;
+  $('#mpLobby').hidden = !inRoom;
+  if (inRoom) renderLobby();
+  if (!$('#lobbyPick').options.length) $('#lobbyPick').innerHTML = PARKS.map((p) => `<option value="${p.id}">${esc(p.name)} · ${esc(p.tag)}</option>`).join('');
+}
+function lobbyHandlers(ranked = false) {
+  return {
+    onPeers: () => { if (!ranked && state !== 'play' && $('#mp').classList.contains('show')) renderLobby(); if (ranked) rankedPeers(); },
+    onStart: (pl) => beginRace(pl, ranked),
+    onState: () => {},
+    onFinish: (f) => { if (race) { race.results.set(f.id, f); if (state === 'results') renderRaceResults(); } },
+    onLeave: (id) => { if (race) removeRemote(id); },
+    onPark: () => { if (!ranked) renderLobby(); },
+  };
+}
+async function joinRoom(code) {
+  if (mp.busy) return;
+  mp.busy = true; $('#mpErr').textContent = 'Connecting…';
+  try {
+    await onlineMe();
+    mp.room = await online.joinRoom(code, myInfo({ park: park.id }), lobbyHandlers(false));
+    renderMp();
+  } catch (e) { $('#mpErr').textContent = onlineError(e); }
+  mp.busy = false;
+}
+$('#mpCreate').addEventListener('click', () => { sfx.click(); joinRoom(randomCode()); });
+$('#mpJoinForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const code = $('#mpCode').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length !== 5) { $('#mpErr').textContent = 'Room codes are 5 letters and numbers.'; return; }
+  joinRoom(code);
+});
+$('#mpCode').addEventListener('keydown', (e) => e.stopPropagation());
+function leaveRoom() { if (mp.room) mp.room.leave(); mp.room = null; }
+$('#lobbyLeave').addEventListener('click', () => { leaveRoom(); renderMp(); });
+$('#mpBack').addEventListener('click', () => { leaveRoom(); goMenu(); });
+$('#lobbyCopy').addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(mp.room.code); toast('Room code copied'); });
+$('#lobbyPick').addEventListener('change', () => {
+  if (!mp.room || !mp.room.isHost()) return;
+  mp.room.update({ park: $('#lobbyPick').value }).then(() => mp.room.send('park', { park: $('#lobbyPick').value }));
+  renderLobby();
+});
+$$('#lobbySport [data-lsport]').forEach((b) => b.addEventListener('click', () => {
+  setSport(b.dataset.lsport);
+  if (mp.room) mp.room.update({ sport });
+  renderLobby();
+}));
+function renderLobby() {
+  const r = mp.room; if (!r) return;
+  const members = r.members(), host = r.isHost();
+  const hp = parkById(members[0] && members[0].park);
+  $('#lobbyCode').textContent = r.code;
+  $('#lobbyPark').innerHTML = `<img src="${parkImg(hp)}" alt="" onerror="this.style.visibility='hidden'"><div><b>${esc(hp.name)}</b><small>${(hp.length / 1000).toFixed(1)} km · ${esc(hp.tag)}</small></div>`;
+  $('#lobbyPickWrap').hidden = !host;
+  if (host) $('#lobbyPick').value = hp.id;
+  $('#lobbyCount').textContent = `(${members.length}/8)`;
+  $('#lobbyList').innerHTML = members.map((m, i) => {
+    const t = tier(m.rating || 1000);
+    return `<li><span class="dot" style="background:${esc((m.look && m.look.jacket) || '#888')}"></span><b>${esc(m.name)}${m.id === r.myId ? ' (you)' : ''}</b>${i === 0 ? '<span class="host">Host</span>' : ''}<em>${m.sport === 'board' ? 'Snowboard' : 'Skis'}</em><span class="tier" style="color:${t.color}">${t.name}</span></li>`;
+  }).join('');
+  $$('#lobbySport [data-lsport]').forEach((b) => b.classList.toggle('on', b.dataset.lsport === sport));
+  $('#lobbyStart').hidden = !host;
+  $('#lobbyNote').textContent = host
+    ? (members.length < 2 ? 'Share the code with friends. You can start alone, or wait for them to join.' : 'Pick the course, then start when everyone is in.')
+    : 'Waiting for the host to start the race…';
+}
+$('#lobbyStart').addEventListener('click', () => {
+  const r = mp.room; if (!r || !r.isHost()) return;
+  const members = r.members();
+  if (members.length > 8) { toast('Rooms hold up to 8 riders'); return; }
+  const payload = { park: $('#lobbyPick').value, match: r.code + '-' + Date.now().toString(36), startAt: Date.now() + 5000, riders: members.map((m) => m.id) };
+  r.send('start', payload);
+  beginRace(payload, false);
+});
+
+// ------------------------------------------------------------------ race (shared by multiplayer and ranked)
+const remotes = new Map(); // id -> { model, tag, pos, quat, tgt, tq, st, name }
+let beginRace = function (pl, ranked) {
+  const room = ranked ? rk.room : mp.room;
+  if (!room) return;
+  if (race) endRaceView();
+  race = { room, ranked, match: pl.match, startAt: pl.startAt, riders: pl.riders || [], results: new Map(), sent: 0, cd: -1, done: false };
+  const p = parkById(pl.park);
+  if (!world || p.id !== park.id) loadPark(p);
+  show(null);
+  ['gondolaUI', 'replayUI'].forEach((o) => overlay(o, false));
+  // if the start message arrived late, start right away rather than in the past
+  if (race.startAt < Date.now() + 1500) race.startAt = Date.now() + 1500;
+  startRun();
+};
+function raceCountdown() {
+  const left = (holdUntil - Date.now()) / 1000;
+  const n = Math.ceil(left);
+  if (left <= 0) { holdUntil = 0; centerMsg('GO!', 'go', 900); sfx.pop(); return; }
+  if (n !== race.cd && n <= 5) { race.cd = n; centerMsg(String(n), 'go', 800, race.ranked ? 'Ranked match' : `${race.riders.length} rider${race.riders.length === 1 ? '' : 's'}`); sfx.click(); }
+}
+function remoteFor(id, info) {
+  let r = remotes.get(id);
+  if (r) return r;
+  const m = new RiderModel({ ...store.data.look, ...(info && info.look) }, (info && info.sport) || 'ski', { ghost: true });
+  m.setSport((info && info.sport) || 'ski');
+  scene.add(m.root);
+  const tag = document.createElement('div');
+  tag.className = 'name-tag';
+  tag.textContent = (info && info.name) || 'Rider';
+  $('#nameTags').appendChild(tag);
+  r = { model: m, tag, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), tgt: new THREE.Vector3(), tq: new THREE.Quaternion(), st: null, fresh: true };
+  remotes.set(id, r);
+  return r;
+}
+function removeRemote(id) {
+  const r = remotes.get(id); if (!r) return;
+  scene.remove(r.model.root); r.tag.remove(); remotes.delete(id);
+}
+function endRaceView() {
+  for (const id of [...remotes.keys()]) removeRemote(id);
+  $('#standings').classList.remove('on');
+  holdUntil = 0;
+}
+function leaveRace() {
+  const r = race;
+  endRaceView();
+  race = null;
+  if (r && r.ranked) { if (rk.room) rk.room.leave(); rk.room = null; }
+  else if (r) leaveRoom();
+}
+const projV = new THREE.Vector3();
+function updateRace(dt) {
+  const room = race.room;
+  // send my state ~12 times a second
+  race.sent += dt;
+  if (state === 'play' && race.sent > 1 / 12) {
+    race.sent = 0;
+    const c = player.com, q = player.viewQuat, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
+    room.send('st', { id: room.myId, p: [r2(c.x), r2(c.y), r2(c.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w)], c: r2(player.crouch), g: player.grab || 0, g2: player.grab2 || 0, a: player.mode === 'air' ? 1 : 0, b: player.mode === 'bail' ? 1 : 0, s: player.score, z: Math.round(c.z) });
+  }
+  // move the other riders' ghosts
+  const W = innerWidth, H = innerHeight;
+  for (const [id, peer] of room.peers) {
+    if (!peer.st) continue;
+    const r = remoteFor(id, peer.info);
+    const st = peer.st, p = st.p;
+    r.tgt.set(p[0], p[1], p[2]); r.tq.set(p[3], p[4], p[5], p[6]);
+    if (r.fresh) { r.pos.copy(r.tgt); r.quat.copy(r.tq); r.fresh = false; }
+    const k = 1 - Math.exp(-14 * dt);
+    if (r.pos.distanceToSquared(r.tgt) > 400) r.pos.copy(r.tgt); else r.pos.lerp(r.tgt, k);
+    r.quat.slerp(r.tq, k);
+    const fin = race.results.has(id);
+    r.model.root.visible = !fin;
+    r.model.root.position.copy(r.pos);
+    r.model.root.quaternion.copy(r.quat);
+    r.model.update({ crouch: st.c, grab: st.g, grab2: st.g2, bail: !!st.b, t: player.time, air: !!st.a }, dt);
+    projV.copy(r.pos); projV.y += 1.3; projV.project(camera);
+    const vis = !fin && projV.z < 1 && Math.abs(projV.x) < 1.1 && Math.abs(projV.y) < 1.1 && r.pos.distanceTo(camera.position) < 260;
+    r.tag.style.display = vis ? 'block' : 'none';
+    if (vis) { r.tag.style.left = ((projV.x + 1) / 2) * W + 'px'; r.tag.style.top = ((1 - projV.y) / 2) * H + 'px'; }
+  }
+  // live standings
+  if (state === 'play') {
+    race.tick = (race.tick || 0) + dt;
+    if (race.tick > 0.25) { race.tick = 0; renderStandings(); }
+  }
+}
+function standingsRows() {
+  const room = race.room;
+  const rows = [{ id: room.myId, name: room.info.name, score: state === 'play' ? player.score : (race.results.get(room.myId) || {}).score || player.score, done: race.results.has(room.myId), time: (race.results.get(room.myId) || {}).time, me: true }];
+  for (const [id, peer] of room.peers) {
+    if (race.riders.length && !race.riders.includes(id)) continue;
+    const f = race.results.get(id);
+    rows.push({ id, name: peer.info.name, score: f ? f.score : peer.st ? peer.st.s : 0, done: !!f, time: f && f.time });
+  }
+  // riders who finished and then left the room still count
+  for (const [id, f] of race.results) if (!rows.some((r) => r.id === id)) rows.push({ id, name: f.name, score: f.score, done: true, time: f.time });
+  return rows.sort((a, b) => b.score - a.score);
+}
+function renderStandings() {
+  $('#standings').innerHTML = standingsRows().slice(0, 8).map((r, i) => `<li class="${r.me ? 'me' : ''} ${r.done ? 'done' : ''}"><i>${i + 1}</i><span>${esc(r.name)}</span><b>${fmt(r.score)}</b></li>`).join('');
+}
+async function raceFinished(score, time) {
+  const room = race.room;
+  const fin = { id: room.myId, name: room.info.name, score, time: Math.round(time * 10) / 10 };
+  race.results.set(room.myId, fin);
+  room.send('fin', fin);
+  // resend once in case it was missed
+  setTimeout(() => { if (race && race.room === room) room.send('fin', fin); }, 1500);
+  $('#resRaceTitle').textContent = race.ranked ? 'Ranked match' : 'Race results';
+  $('#resBoardTitle').textContent = 'Your best runs on this course';
+  renderRaceResults();
+  if (online && score > 0) online.submitScore(park.id, sport, score, time).catch(() => {});
+  if (race.ranked) {
+    const r = race, before = online.me ? online.me.rating : 1000;
+    $('#resRaceNote').textContent = 'Waiting for your opponent to finish…';
+    try {
+      await online.submitRanked(r.match, 2, score);
+      for (let i = 0; i < 90 && race === r; i++) {
+        const me = await online.refresh();
+        if (me.rating !== before || me.ranked_played > r.playedBefore) {
+          const d = me.rating - before, t = tier(me.rating);
+          $('#resRaceNote').innerHTML = `Rating <b style="color:${d >= 0 ? '#7ef0a6' : '#ff8a73'}">${d >= 0 ? '+' : ''}${d}</b> → ${me.rating} · <span style="color:${t.color}">${t.name}</span>`;
+          return;
+        }
+        await new Promise((res) => setTimeout(res, 2000));
+      }
+      if (race === r) $('#resRaceNote').textContent = "Your opponent hasn't finished. Your rating updates when they do; if they quit, the match doesn't count.";
+    } catch (e) { if (race === r) $('#resRaceNote').textContent = onlineError(e); }
+  } else $('#resRaceNote').textContent = '';
+}
+function renderRaceResults() {
+  if (!race) return;
+  const rows = standingsRows();
+  $('#resRaceList').innerHTML = rows.map((r, i) => `<li class="${r.me ? 'me' : ''} ${i === 0 && r.done ? 'win' : ''}">${esc(r.name)} <small>${r.done ? (r.time ? fmtTime(r.time) : 'finished') : 'still riding…'}</small><b>${fmt(r.score)}</b></li>`).join('');
+}
+
+// ------------------------------------------------------------------ ranked
+const rk = { search: null, room: null, tries: 0 };
+async function renderRanked() {
+  $('#rkErr').textContent = '';
+  $('#rkSearch').hidden = !rk.search;
+  $('#rkFind').hidden = !!rk.search;
+  $$('#rkSport [data-rsport]').forEach((b) => b.classList.toggle('on', b.dataset.rsport === sport));
+  $('#rkBadge').innerHTML = '<div class="spinner"></div>';
+  try {
+    const me = await onlineMe();
+    const t = tier(me.rating);
+    $('#rkBadge').innerHTML = `<div class="medal" style="background:${t.color}">${t.name[0]}</div><b style="color:${t.color}">${t.name}</b><small>${me.rating} rating · ${me.ranked_wins}W / ${me.ranked_played - me.ranked_wins}L</small>`;
+  } catch (e) { $('#rkBadge').innerHTML = ''; $('#rkErr').textContent = onlineError(e); }
+}
+$$('#rkSport [data-rsport]').forEach((b) => b.addEventListener('click', () => { setSport(b.dataset.rsport); renderRanked(); }));
+$('#rkFind').addEventListener('click', () => { sfx.click(); startSearch(); });
+$('#rkCancel').addEventListener('click', () => { cancelSearch(); renderRanked(); });
+$('#rkBack').addEventListener('click', () => { cancelSearch(); goMenu(); });
+function cancelSearch() { if (rk.search) rk.search.cancel(); rk.search = null; clearTimeout(rk.wait); if (rk.room && !race) { rk.room.leave(); rk.room = null; } }
+async function startSearch() {
+  $('#rkErr').textContent = '';
+  try {
+    const me = await onlineMe();
+    $('#rkFind').hidden = true; $('#rkSearch').hidden = false;
+    $('#rkStatus').textContent = 'Searching for a rider near ' + me.rating + '…';
+    rk.search = await online.findMatch({ name: online.profile.name, rating: me.rating }, {
+      onTick: ({ waiting, window }) => { $('#rkStatus').textContent = `Searching… ${waiting} in queue · ±${window} rating`; },
+      onMatch: (m) => { rk.search = null; joinRanked(m, me); },
+    });
+  } catch (e) { $('#rkErr').textContent = onlineError(e); $('#rkFind').hidden = false; $('#rkSearch').hidden = true; }
+}
+async function joinRanked(m, me) {
+  const opp = m.players.find((p) => p.id !== online.profile.id);
+  $('#rkStatus').textContent = `Matched with ${opp.name} (${opp.rating}). Connecting…`;
+  try {
+    rk.match = m; rk.playedBefore = me.ranked_played; rk.started = false;
+    rk.room = await online.joinRoom(m.code, myInfo(), lobbyHandlers(true));
+    rankedPeers();
+    // if the other rider never shows up, go back to the queue
+    rk.wait = setTimeout(() => { if (!race && rk.room) { rk.room.leave(); rk.room = null; $('#rkErr').textContent = 'Your opponent didn’t connect. Searching again…'; startSearch(); } }, 20000);
+  } catch (e) { $('#rkErr').textContent = onlineError(e); renderRanked(); }
+}
+function rankedPeers() {
+  const room = rk.room;
+  if (!room || race || !rk.match) return;
+  if (room.members().length >= 2 && rk.match.host && !rk.started) {
+    rk.started = true;
+    // course picked from the match code so it's random but fair
+    let h = 0; for (const c of rk.match.code) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const pl = { park: PARKS[h % PARKS.length].id, match: rk.match.code, startAt: Date.now() + 6000, riders: room.members().map((x) => x.id) };
+    setTimeout(() => { room.send('start', pl); beginRace(pl, true); }, 600);
+  }
+}
+const _beginRace = beginRace;
+beginRace = function (pl, ranked) {
+  if (ranked) { clearTimeout(rk.wait); rk.started = true; }
+  _beginRace(pl, ranked);
+  if (ranked && race) race.playedBefore = rk.playedBefore || 0;
+};
+
+// ------------------------------------------------------------------ leaderboards
+const lb = { tab: 'ranked', sport: null };
+function renderLeaders() {
+  if (!lb.sport) lb.sport = sport;
+  const tabs = [['ranked', 'Ranked rating'], ...PARKS.map((p) => [p.id, p.name])];
+  $('#lbTabs').innerHTML = tabs.map(([id, n]) => `<button data-lb="${id}" class="${id === lb.tab ? 'on' : ''}">${esc(n)}</button>`).join('');
+  $$('#lbTabs [data-lb]').forEach((b) => b.addEventListener('click', () => { lb.tab = b.dataset.lb; renderLeaders(); }));
+  $$('#lbSport [data-lbsport]').forEach((b) => b.classList.toggle('on', b.dataset.lbsport === lb.sport));
+  $('#lbSport').style.visibility = lb.tab === 'ranked' ? 'hidden' : 'visible';
+  loadBoard();
+}
+$$('#lbSport [data-lbsport]').forEach((b) => b.addEventListener('click', () => { lb.sport = b.dataset.lbsport; renderLeaders(); }));
+async function loadBoard() {
+  const tab = lb.tab, sp = lb.sport;
+  $('#lbTitle').textContent = tab === 'ranked' ? 'Top ranked riders' : `${parkById(tab).name} · ${sp === 'ski' ? 'Skis' : 'Snowboard'}`;
+  $('#lbList').innerHTML = '<li class="empty"><div class="spinner"></div></li>';
+  try {
+    if (!online.profile) await online.ensure(account.username).catch(() => {});
+    const myId = online.profile && online.profile.id;
+    const rows = tab === 'ranked' ? await online.ratingBoard() : await online.leaderboard(tab, sp);
+    if (lb.tab !== tab || lb.sport !== sp) return;
+    if (!rows.length) { $('#lbList').innerHTML = `<li class="empty">No ${tab === 'ranked' ? 'ranked matches' : 'runs'} yet. Be the first!</li>`; return; }
+    $('#lbList').innerHTML = rows.map((r) => {
+      const t = tier(r.rating);
+      const right = tab === 'ranked' ? `<small>${r.ranked_wins}W / ${r.ranked_played - r.ranked_wins}L</small><b>${r.rating}</b>` : `<small>${fmtTime(r.run_time)}</small><b>${fmt(r.score)}</b>`;
+      return `<li class="${r.player_id === myId ? 'me' : ''}"><i>${r.rank}</i><span>${esc(r.name)} <span class="tier" style="color:${t.color}">${t.name}</span></span>${right}</li>`;
+    }).join('');
+  } catch (e) { $('#lbList').innerHTML = `<li class="empty">${esc(onlineError(e))}</li>`; }
+}
 
 // ------------------------------------------------------------------ replay
 const replay = { frames: null, t: 0, end: 0, playing: true, speed: 1, cam: 0, tripod: new THREE.Vector3(), tripodZ: -1e9 };
@@ -1016,7 +1397,7 @@ function frame(now) {
 
   if (input.hit('Escape')) { if (state === 'play') pause(); else if (state === 'paused') resume(); }
   if (input.hit('KeyF') && state === 'gondola') startRun();
-  if (input.hit('KeyR') && (state === 'play' || state === 'paused' || state === 'finishing')) { show(null); startRun(); }
+  if (input.hit('KeyR') && !race && (state === 'play' || state === 'paused' || state === 'finishing')) { show(null); startRun(); }
   if (input.hit('KeyH') && state === 'play') { store.data.settings.hints = !store.data.settings.hints; store.save(); ctrlCtx = ''; updateGrabHint(player.context); }
   if (input.hit('KeyC') && (state === 'play' || state === 'finishing')) { camMode = (camMode + 1) % 3; toast(['Close cam', 'Wide cam', 'Low cam'][camMode]); }
 
@@ -1024,8 +1405,10 @@ function frame(now) {
   if (world) world.update(dt);
 
   if (state === 'play' || state === 'finishing' || state === 'results') {
-    const live = state === 'play' ? inp : idleInput;
-    acc += dt;
+    const held = state === 'play' && holdUntil && Date.now() < holdUntil;
+    if (state === 'play' && holdUntil) raceCountdown();
+    const live = state === 'play' && !held ? inp : idleInput;
+    acc += held ? 0 : dt;
     let first = true;
     while (acc >= FIXED) {
       const step = first ? live : { ...live, jumpPressed: false };
@@ -1063,6 +1446,7 @@ function frame(now) {
       } else ghostModel.root.visible = false;
     }
 
+    if (race) updateRace(dt);
     if (player.spraying > 0 && player.mode === 'ground') spray.emit(player.pos, player.vel, Math.ceil(player.spraying * 3), 2.5, 1.6);
     if (state === 'results') menuCamera(dt, 'menu');
     else chaseCamera(dt, player.com, player.vel, player.heading, inAir, player.mode === 'ground' ? player.lean * (player.switch ? -1 : 1) : 0);
@@ -1137,6 +1521,7 @@ try {
   window.__cork9 = {
     snap: snapCamera, get player() { return player; }, get world() { return world; }, get state() { return state; },
     get store() { return store; }, startRun, selectPark, PARKS, input, goScreen,
+    get race() { return race; }, remotes, get online() { return online; }, mp, rk, saveGhost, loadGhost,
     setCam(x, y, z, look) { debugCam = x === null ? null : { p: new THREE.Vector3(x, y, z), l: look.clone() }; },
   };
 } catch (err) {
