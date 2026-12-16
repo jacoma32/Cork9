@@ -931,10 +931,10 @@ function chaseCamera(dt, target, vel, heading, inAir, lean = 0) {
   airCam += ((inAir ? 1 : 0) - airCam) * (1 - Math.exp(-(inAir ? 2.5 : 1.8) * dt));
   const sc = camScale();
   // modes: 0 = close follow (default, Cork7-style), 1 = wide, 2 = low & tight
-  const dist = [3.7, 7.5, 2.7][camMode] * sc * (1 + airCam * 0.35);
-  const height = [1.25, 3.2, 0.75][camMode] * sc + airCam * 0.7;
+  const dist = [2.85, 7.5, 2.2][camMode] * sc * (1 + airCam * 0.22);
+  const height = [1.0, 3.2, 0.65][camMode] * sc + airCam * 0.45;
   tmpV2.set(target.x - camDir.x * dist, target.y + height, target.z - camDir.z * dist);
-  const gy = world.height(tmpV2.x, tmpV2.z) + 0.7;
+  const gy = world.height(tmpV2.x, tmpV2.z) + 0.55;
   if (tmpV2.y < gy) tmpV2.y = gy;
   camPos.lerp(tmpV2, 1 - Math.exp(-10 * dt));
   if (camPos.y < gy) camPos.y = gy;
@@ -950,7 +950,7 @@ function chaseCamera(dt, target, vel, heading, inAir, lean = 0) {
   camLook.lerp(tmpV2, 1 - Math.exp(-12 * dt));
   camera.lookAt(camLook);
   camera.rotateZ(-lean * 0.12 * (1 - airCam));
-  const fov = 64 + clamp(sp * 0.45, 0, 14) + airCam * 3;
+  const fov = 60 + clamp(sp * 0.4, 0, 12) + airCam * 2;
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-3 * dt));
   camera.updateProjectionMatrix();
 }

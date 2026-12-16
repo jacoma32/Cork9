@@ -8,13 +8,13 @@
 
 // Lt = takeoff length, Ht = lip height, G = deck (gap) length, Ll = landing length, w = takeoff width,
 // D = how far the hill steps down under the landing (jumps are built on stepped terrain, like real slopestyle courses).
-// Sizes are tuned so that 62–98 km/h lands on the steep part of the landing: 4–12 m above the lip.
+// Sizes are tuned so that 62–98 km/h lands on the steep part of the landing: 4–13 m above the lip.
 export const KICKERS = {
-  S:   { Lt: 7,  Ht: 3.3, G: 20, Ll: 50, D: 11, w: 10 },
-  M:   { Lt: 8,  Ht: 4.6, G: 23, Ll: 50, D: 11, w: 11 },
-  L:   { Lt: 9.5, Ht: 6.0, G: 20, Ll: 70, D: 21, w: 12 },
-  XL:  { Lt: 11, Ht: 7.4, G: 20, Ll: 95, D: 36, w: 14 },
-  XXL: { Lt: 14, Ht: 9.0, G: 29, Ll: 95, D: 36, w: 16 },
+  S:   { Lt: 9,  Ht: 4.6,  G: 23, Ll: 40, D: 6,  w: 11 },
+  M:   { Lt: 10.5, Ht: 6.2, G: 23, Ll: 45, D: 6, w: 12 },
+  L:   { Lt: 12, Ht: 7.8,  G: 20, Ll: 65, D: 16, w: 14 },
+  XL:  { Lt: 14, Ht: 9.6,  G: 20, Ll: 85, D: 26, w: 16 },
+  XXL: { Lt: 17, Ht: 11.8, G: 26, Ll: 90, D: 36, w: 18 },
 };
 
 export const PARKS = [
@@ -286,7 +286,7 @@ export const PARKS = [
 // Bigger kickers need room: keep each course's order but push features down the
 // hill so every jump gets a clean run-in, and side-by-side jumps never touch.
 function footprint(f) {
-  if (f[0] === 'k') { const k = KICKERS[f[1]]; return { len: k.Lt + k.G + k.Ll, hw: (k.w / 2) * 1.75 + k.Ht * 0.6, gap: 0, runIn: { S: 45, M: 55, L: 70, XL: 85, XXL: 100 }[f[1]] }; }
+  if (f[0] === 'k') { const k = KICKERS[f[1]]; return { len: k.Lt + k.G + k.Ll, hw: (k.w / 2) * 1.75 + k.Ht * 0.6, gap: 0, runIn: { S: 60, M: 70, L: 85, XL: 100, XXL: 115 }[f[1]] }; }
   if (f[0] === 'd') { const D = f[3] || 4; return { len: Math.max(14, D * 4) + 8 + 45, hw: 9 + D, gap: 0, runIn: 35 }; }
   return { len: 4.4 + (f[3] || 14), hw: 2, gap: 0, runIn: 25 };
 }
