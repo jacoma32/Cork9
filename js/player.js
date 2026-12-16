@@ -17,11 +17,11 @@ export const GRAB_NAMES = {
 const MULT = ['', '', 'Double ', 'Triple ', 'Quad ', 'Quint '];
 
 // Physical constants (a 75 kg rider)
-const DRAG_STAND = 0.0038;   // 0.5·ρ·CdA / m, riding position
-const DRAG_CROUCH = 0.003;   // knees bent
-const DRAG_TUCK = 0.0016;    // full tuck
-const MU_SNOW = 0.04;        // waxed base on groomed snow
-const TOP_SPEED = 27.8;      // 100 km/h
+const DRAG_STAND = 0.0031;   // 0.5·ρ·CdA / m, riding position
+const DRAG_CROUCH = 0.0024;   // knees bent
+const DRAG_TUCK = 0.0009;    // full tuck
+const MU_SNOW = 0.033;       // waxed base on groomed snow
+const TOP_SPEED = 49.17;     // 110 mph (177 km/h)
 const MU_SKID = 0.8;         // sliding sideways on the edges
 const MAX_LAT_G = 1.6;       // how hard a carve can pull before the edge lets go
 
@@ -404,13 +404,13 @@ export class Player {
     this.charge = 0;
     const st = this.gear.stability / 100;
     // knees can soak up about this much speed into the snow before they buckle
-    if (impact > 18 + 6 * st) { this.bail('Bottomed out on a flat landing'); return; }
+    if (impact > 20 + 6 * st) { this.bail('Bottomed out on a flat landing'); return; }
     if (inp.grab && this.airTime > 0.3) { this.bail('Landed still holding the grab'); return; }
     let quality;
     if (upDot > 0.82 - 0.12 * st && align > 0.87 - 0.14 * st) quality = 'clean';
     else if (upDot > 0.55 - 0.15 * st && align > 0.6 - 0.15 * st) quality = 'sketchy';
     else { this.bail(upDot <= 0.55 ? (Math.abs(this.flipAccum) + Math.abs(this.rollAccum) > 1 ? 'Under-rotated' : 'Landed off balance') : 'Caught an edge'); return; }
-    if (impact > 14 - 2 * st && quality === 'clean') quality = 'sketchy';
+    if (impact > 16 - 2 * st && quality === 'clean') quality = 'sketchy';
     if (vt > 1.5) {
       const back = fwd.dot(v) < 0;
       const vy = Math.atan2(v.x, v.z);

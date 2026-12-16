@@ -18,7 +18,7 @@ python3 -m http.server 8000
 - **Accounts**: sign up / sign in (username or email + password, with show-password) or Continue with Google. Each account keeps its own coins, gear, colors, settings, scores and ghosts.
 - **Shop** with real-brand skis, snowboards, jackets, pants, helmets and goggles. Every item boosts stats (speed, pop, spin, flip, stability, grind): the more it costs, the more it helps. Earn coins by finishing runs.
 - **9 long courses** (1.2–4.5 km) that wind down the mountain on stepped terrain, with jumps and rails turned to follow each bend: Birch Yard, Ironpeak Line, Frostfall Ridge, Copper Canyon, Aurora Basin (night), Titan Big Air, **Lindenhof Village** (a street run between chalets), **Pinewood Rails** (30 rails and boxes through the trees) and **Glacier Pass** (4.5 km, four XXLs)
-- **Big, Cork7-style jumps**: S to XXL kickers (takeoffs up to 11.8 m tall) on long, steep stepped landings, 4–13 m above the lip and 2–5 s of hang time at 62–98 km/h. Charge your pop for faster spins; hold Z to chill.
+- **Big, Cork7-style jumps**: S to XXL kickers with steep in-runs and long, steep stepped landings: 6–20 m above the lip and 3–7 s of hang time, taken at 55–95 mph. Charge your pop for faster spins; hold Z to chill.
 - **Cork7-style scoring**: 360 = 2,000, 720 = 8,000, 1080 = 18,000, +15% per inversion, air time and height points, grab and switch multipliers, repeats pay less, rails pay 1,000 a second
 - **Rider models** in two-tone shells with cargo pants, helmet stripe and coloured goggle strap, with shaped skis and boards that show each item's graphic, arms that reach for real grabs, tucks, spin wind-up and trick trails
 - **Settings**: account, camera distance, km/h or mph, flip keys, ghost, control hints, graphics quality, shadows, trails, camera shake, sound and volume
@@ -63,7 +63,7 @@ The control bar at the bottom of the screen changes with what you're doing (snow
 
 ### Physics
 
-Typical riding speed is 65–80 km/h with a top speed of 100 km/h. Speeds come from real numbers: a 75 kg rider, aerodynamic drag for standing / crouched / tucked positions, waxed-base snow friction and skidding friction. Carved turns follow the ski's sidecut but can't pull more than about 1.6 g, so turns get wider at speed; skids and hockey stops scrub speed fast. Landings absorb speed, and flat landings or landing while still grabbing will take you out. Options in Settings: landing assist and realistic air control.
+Courses are steep and fast: cruising is 55–80 mph and a full tuck tops out at 110 mph. Speeds come from real numbers: a 75 kg rider, aerodynamic drag for standing / crouched / tucked positions, waxed-base snow friction and skidding friction. Carved turns follow the ski's sidecut but can't pull more than about 1.6 g, so turns get wider at speed; skids and hockey stops scrub speed fast. Landings absorb speed, and flat landings or landing while still grabbing will take you out. Options in Settings: landing assist and realistic air control.
 
 ## Code layout
 

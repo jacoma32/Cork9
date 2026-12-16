@@ -113,6 +113,12 @@ export class World {
       if (prev && Math.abs(prev.z - d.z) < 15) { if (d.D > prev.D) { prev.D = d.D; prev.len = d.len; prev.z = d.z; } }
       else this.drops.push({ ...d });
     }
+    // steep in-runs: the slope pitches down before every kicker so you can build the speed it needs
+    for (const def of this.park.features) {
+      if (def[0] !== 'k' || !KICKERS[def[1]].inrun) continue;
+      const k = KICKERS[def[1]], len = k.runIn * 0.8;
+      this.drops.push({ z: def[2] - 10 - len, len, D: k.inrun });
+    }
   }
 
   base(x, z) {
